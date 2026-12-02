@@ -130,7 +130,7 @@
 - FAIL 5レーン: `general`（12m04s）、`implementation-hot`（15m49s）、`fixture-memory`（9m13s）、`app-a11y`（9m01s）、`sp-stub`（6m31s）
 - PASS: `transport-date-check`（4m18s）、Integration Scenarios（4m23s）、Select deep lanes、Deep Lane Union Audit（2m05s）
 
-**未投稿の統合記録への位置づけ:** 引用する run が1本増えた（判断変更なし）。
+**未投稿の統合記録への位置づけ:** 引用する run が4本増えた（判断変更なし）。
 
 ## Follow-up run — 46096766637（追記 2026-12-02）
 
@@ -148,7 +148,7 @@
 - FAIL 6レーン: `general`（20m32s）、`implementation-hot`（16m37s）、`fixture-memory`（8m39s）、`app-a11y`（8m07s）、`sp-stub`（5m32s）、`transport-date-check`（4m17s）
 - PASS: Integration Scenarios（4m18s）、Select deep lanes、Deep Lane Union Audit
 
-**未投稿の統合記録への位置づけ:** 引用する run が1本増えた（判断変更なし）。
+**未投稿の統合記録への位置づけ:** 引用する run が4本増えた（判断変更なし）。
 
 ## Follow-up run — 46559559582（追記 2026-12-02）
 
@@ -166,7 +166,7 @@
 - FAIL 5レーン: `general`（13m40s）、`implementation-hot`（16m14s）、`fixture-memory`（8m55s）、`app-a11y`（8m05s）、`sp-stub`（6m27s）
 - PASS: `transport-date-check`（4m43s）、Integration Scenarios（4m36s）、Select deep lanes、Deep Lane Union Audit（1m39s）
 
-**未投稿の統合記録への位置づけ:** 引用する run が1本増えた（判断変更なし）。
+**未投稿の統合記録への位置づけ:** 引用する run が4本増えた（判断変更なし）。
 
 ## Follow-up run — 46793603895（追記 2026-12-02）
 
@@ -184,7 +184,7 @@
 - FAIL 5レーン: `general`（10m30s）、`implementation-hot`（17m17s）、`fixture-memory`（9m14s）、`app-a11y`（9m07s）、`sp-stub`（6m35s）
 - PASS: `transport-date-check`（4m06s）、Integration Scenarios（4m09s）、Select deep lanes（8s）、Deep Lane Union Audit（1m40s）
 
-**未投稿の統合記録への位置づけ:** 引用する run が1本増えた（判断変更なし）。
+**未投稿の統合記録への位置づけ:** 引用する run が4本増えた（判断変更なし）。
 
 ## Explicit non-claims
 
