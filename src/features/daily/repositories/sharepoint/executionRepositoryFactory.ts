@@ -170,6 +170,19 @@ function createLocalStorageExecutionAdapter(
     getHistoricalRecords: async () => [], // Historical records not supported in local store
     getRecordsInRange: async (userId: string, from: string, to: string) =>
       store.getRecordsInRange(userId, from, to),
+    getCompleteRecordsInRange: async (userId: string, from: string, to: string, signal?: AbortSignal) => {
+      if (signal?.aborted) throw new DOMException('Range lookup aborted', 'AbortError');
+      const normalizedUserId = normalizeExecutionUserId(userId);
+      const normalizedFrom = normalizeExecutionDate(from);
+      const normalizedTo = normalizeExecutionDate(to);
+      const records = store.getRecordsInRange(userId, from, to).filter((record) => (
+        normalizeExecutionUserId(record.userId) === normalizedUserId
+        && normalizeExecutionDate(record.date) >= normalizedFrom
+        && normalizeExecutionDate(record.date) <= normalizedTo
+      ));
+      if (signal?.aborted) throw new DOMException('Range lookup aborted', 'AbortError');
+      return records;
+    },
   };
 }
 
@@ -205,6 +218,8 @@ function createSharePointExecutionAdapter(
       repository.getHistoricalRecords(userId, scheduleItemId, limit),
     getRecordsInRange: async (userId: string, from: string, to: string) =>
       repository.getRecordsInRange(userId, from, to),
+    getCompleteRecordsInRange: async (userId: string, from: string, to: string, signal?: AbortSignal) =>
+      repository.getCompleteRecordsInRange(userId, from, to, signal),
   };
 }
 

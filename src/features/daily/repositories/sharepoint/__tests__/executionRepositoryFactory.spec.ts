@@ -164,4 +164,49 @@ describe('executionRepositoryFactory', () => {
     expect(repo.upsertRecord).toEqual(expect.any(Function));
     expect(repo.deleteRecord).toEqual(expect.any(Function));
   });
+
+  it('returns only the requested user from the local complete range', async () => {
+    envState.dataProvider = 'local';
+    const store = {
+      getRecords: vi.fn(() => []),
+      getRecord: vi.fn(() => undefined),
+      upsertRecord: vi.fn(),
+      deleteRecord: vi.fn(),
+      getCompletionRate: vi.fn(() => ({ completed: 0, triggered: 0, rate: 0 })),
+      getRecordsInRange: vi.fn(() => [
+        {
+          id: '2026-12-02-U001-slot-1',
+          date: '2026-12-02',
+          userId: 'U001',
+          scheduleItemId: 'slot-1',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2026-12-02T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+        {
+          id: '2026-12-03-U002-slot-1',
+          date: '2026-12-03',
+          userId: 'U002',
+          scheduleItemId: 'slot-1',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2026-12-03T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+      ]),
+    };
+
+    const repo = getExecutionRepository(store);
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2026-12-01', '2026-12-31')).resolves.toEqual([
+      expect.objectContaining({ userId: 'U001', date: '2026-12-02' }),
+    ]);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2026-12-01', '2026-12-31', controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(store.getRecordsInRange).toHaveBeenCalledTimes(1);
+  });
 });

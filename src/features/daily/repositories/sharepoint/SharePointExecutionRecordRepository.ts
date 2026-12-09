@@ -67,7 +67,7 @@ export class AmbiguousExecutionRecordError extends Error {
 const EXECUTION_LIST_PAGE_SIZE = 500;
 const EXECUTION_MAX_DATA_PAGES = 50;
 
-type ListLookupKind = 'Parent lookup' | 'Child lookup';
+type ListLookupKind = 'Parent lookup' | 'Child lookup' | 'Range lookup';
 
 /**
  * SharePointExecutionRecordRepository — 17行記録の SharePoint 永続化アダプター
@@ -342,11 +342,17 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     return fail();
   }
 
+  private throwIfRangeAborted(signal: AbortSignal | undefined, failureLabel: ListLookupKind): void {
+    if (!signal?.aborted) return;
+    throw new DOMException(`[ExecutionRepo] ${failureLabel} aborted`, 'AbortError');
+  }
+
   private async readAllPages(
     listPath: string,
     filter: string,
     select: string,
     failureLabel: ListLookupKind,
+    signal?: AbortSignal,
   ): Promise<JsonRecord[]> {
     if (/^[a-z][a-z+.-]*:/i.test(listPath)) {
       throw new Error(`[ExecutionRepo] ${failureLabel} failed: refusing absolute list path`);
@@ -361,19 +367,25 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     // One extra fetch is the empty completion page. A 51st page that still
     // contains rows exceeds the data-page cap and discards everything read.
     for (let pageIndex = 0; pageIndex <= EXECUTION_MAX_DATA_PAGES; pageIndex += 1) {
+      this.throwIfRangeAborted(signal, failureLabel);
       const url = this.buildIdKeysetPath(listPath, filter, select, lastId);
-      const response = await this.spFetch(url);
+      const response = await this.spFetch(url, signal ? { signal } : undefined);
       if (!response.ok) {
         throw new Error(`[ExecutionRepo] ${failureLabel} failed: ${response.status} ${response.statusText}`);
       }
       let payload: unknown;
       try {
         payload = await response.json();
-      } catch {
+      } catch (error) {
+        this.throwIfRangeAborted(signal, failureLabel);
+        void error;
         throw new Error(`[ExecutionRepo] ${failureLabel} failed: unparseable JSON`);
       }
       const page = this.readPageRows(payload, failureLabel);
-      if (page.length === 0) return rows;
+      if (page.length === 0) {
+        this.throwIfRangeAborted(signal, failureLabel);
+        return rows;
+      }
 
       let previous = lastId;
       for (const item of page) {
@@ -697,6 +709,45 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     if (!data.value) return [];
 
     return data.value.map((item: JsonRecord) => this.mapToDomain(item, rf));
+  }
+
+  async getCompleteRecordsInRange(
+    userId: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+  ): Promise<ExecutionRecord[]> {
+    this.throwIfRangeAborted(signal, 'Range lookup');
+    const normalizedUserId = normalizeExecutionUserId(userId);
+    const normalizedFrom = normalizeExecutionDate(from);
+    const normalizedTo = normalizeExecutionDate(to);
+    if (!normalizedUserId || !normalizedFrom || !normalizedTo || normalizedFrom > normalizedTo) {
+      throw new Error('[ExecutionRepo] Range lookup failed: invalid range');
+    }
+
+    const rf = await this.getResolvedFields();
+    this.throwIfRangeAborted(signal, 'Range lookup');
+    if (!this.resolvedChildPath) {
+      throw new Error('[ExecutionRepo] Child schema path could not be resolved.');
+    }
+
+    const filter = `(${rf.userId} eq '${this.escapeODataString(normalizedUserId)}') and (${rf.rowKey} ge '${this.escapeODataString(normalizedFrom)}') and (${rf.rowKey} le '${this.escapeODataString(`${normalizedTo}z`)}')`;
+    const rows = await this.readAllPages(
+      this.resolvedChildPath,
+      filter,
+      this.getSelectFields(rf),
+      'Range lookup',
+      signal,
+    );
+    this.throwIfRangeAborted(signal, 'Range lookup');
+
+    return rows
+      .map((item) => this.mapToDomain(item, rf))
+      .filter((record) => (
+        normalizeExecutionUserId(record.userId) === normalizedUserId
+        && normalizeExecutionDate(record.date) >= normalizedFrom
+        && normalizeExecutionDate(record.date) <= normalizedTo
+      ));
   }
 
   async getRecords(

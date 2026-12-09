@@ -30,6 +30,7 @@ import { resolveSupportStartDateDetailed } from '@/features/planning-sheet/monit
 import { resolveProcedureUserQueryCandidates } from '../utils/resolveProcedureUserQuery';
 import { isAuthRequiredError } from '@/lib/errors';
 import { useKioskAttendance } from '../hooks/useKioskAttendance';
+import { KioskMonthlyRecords } from './KioskMonthlyRecords';
 import { KioskProcedureRecordSummary } from './KioskProcedureRecordSummary';
 
 const buildProcedureMatchKeys = (
@@ -700,6 +701,11 @@ export const KioskProcedureListScreen: React.FC = () => {
             <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold' }}>
               {user.FullName} 様
             </Typography>
+            <KioskMonthlyRecords
+              userId={deepLinkUserId}
+              userName={user.FullName ?? ''}
+              readRecords={executionRepo.getCompleteRecordsInRange}
+            />
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 0.5 }}>
               <Typography variant="subtitle1" color="text.secondary">
                 {selectedDateStr} の支援手順
