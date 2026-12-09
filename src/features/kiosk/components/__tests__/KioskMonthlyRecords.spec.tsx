@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
@@ -13,6 +13,28 @@ const tokyoMonth = (date = new Date()): string => new Intl.DateTimeFormat('sv-SE
 const shiftMonth = (month: string, offset: number): string => {
   const [year, monthNumber] = month.split('-').map(Number);
   return new Date(Date.UTC(year, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7);
+};
+
+const dayInMonth = (month: string, day: number): string => (
+  `${month}-${String(day).padStart(2, '0')}`
+);
+
+// MUI starts the button ripple after 80ms and runs it for 550ms. The dialog
+// transition also updates after the click returns. Keep those updates inside act.
+const screenSettleMs = 700;
+
+const settleScreen = (): Promise<void> => new Promise((resolve) => {
+  setTimeout(resolve, screenSettleMs);
+});
+
+const clickAndFinish = async (
+  user: { click: (element: Element) => Promise<void> },
+  name: string,
+): Promise<void> => {
+  await act(async () => {
+    await user.click(screen.getByRole('button', { name }));
+    await settleScreen();
+  });
 };
 
 const record = (overrides: Partial<ExecutionRecord> = {}): ExecutionRecord => ({
@@ -30,24 +52,31 @@ const record = (overrides: Partial<ExecutionRecord> = {}): ExecutionRecord => ({
 describe('KioskMonthlyRecords', () => {
   it('does not read until the monthly records dialog opens, then shows the current month', async () => {
     const user = userEvent.setup();
-    const readRecords = vi.fn(async () => [record({ date: '2026-12-09' }), record({
-      id: '2026-12-01-U001-slot-1',
-      date: '2026-12-01',
-    })]);
     const month = tokyoMonth();
+    const newerDay = dayInMonth(month, 9);
+    const olderDay = dayInMonth(month, 1);
+    const readRecords = vi.fn(async () => [record({
+      date: newerDay,
+      id: `${newerDay}-U001-slot-1`,
+      recordedAt: `${newerDay}T01:00:00.000Z`,
+    }), record({
+      id: `${olderDay}-U001-slot-1`,
+      date: olderDay,
+      recordedAt: `${olderDay}T01:00:00.000Z`,
+    })]);
 
     render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords} />);
     expect(readRecords).not.toHaveBeenCalled();
     expect(screen.queryByText(`${month}`)).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: '月別記録' }));
+    await clickAndFinish(user, '月別記録');
 
-    expect(await screen.findByText('2026-12-09 完了')).toBeInTheDocument();
+    expect(await screen.findByText(`${newerDay} 完了`)).toBeInTheDocument();
     expect(screen.getByText(month)).toBeInTheDocument();
     expect(screen.getByText('山田 様の月別記録')).toBeInTheDocument();
     expect(screen.getByText('業務日が確認できない記録は、この一覧に表示されません')).toBeInTheDocument();
-    const dates = screen.getAllByText(/2026-12-0[19] 完了/).map((node) => node.textContent);
-    expect(dates).toEqual(['2026-12-09 完了', '2026-12-01 完了']);
+    const dates = screen.getAllByText(new RegExp(`${month}-0[19] 完了`)).map((node) => node.textContent);
+    expect(dates).toEqual([`${newerDay} 完了`, `${olderDay} 完了`]);
     expect(readRecords).toHaveBeenCalledTimes(1);
     expect(readRecords.mock.calls[0]?.[0]).toBe('U001');
     expect(readRecords.mock.calls[0]?.[1]).toBe(`${month}-01`);
@@ -61,16 +90,19 @@ describe('KioskMonthlyRecords', () => {
     const month = tokyoMonth();
 
     render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords} />);
-    await user.click(screen.getByRole('button', { name: '月別記録' }));
-    expect(await screen.findByText(month)).toBeInTheDocument();
+    await clickAndFinish(user, '月別記録');
+    expect(await screen.findByText(`${month}-01 完了`)).toBeInTheDocument();
+    expect(screen.getByText(month)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '前月' }));
+    await clickAndFinish(user, '前月');
     const previous = shiftMonth(month, -1);
-    expect(await screen.findByText(previous)).toBeInTheDocument();
+    expect(await screen.findByText(`${previous}-01 完了`)).toBeInTheDocument();
+    expect(screen.getByText(previous)).toBeInTheDocument();
     expect(readRecords).toHaveBeenLastCalledWith('U001', `${previous}-01`, expect.any(String), expect.any(AbortSignal));
 
-    await user.click(screen.getByRole('button', { name: '翌月' }));
-    expect(await screen.findByText(month)).toBeInTheDocument();
+    await clickAndFinish(user, '翌月');
+    expect(await screen.findByText(`${month}-01 完了`)).toBeInTheDocument();
+    expect(screen.getByText(month)).toBeInTheDocument();
     expect(readRecords.mock.calls.at(-1)?.[1]).toBe(`${month}-01`);
   });
 
@@ -81,17 +113,17 @@ describe('KioskMonthlyRecords', () => {
       .mockResolvedValueOnce([]);
 
     const view = render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords} />);
-    await user.click(screen.getByRole('button', { name: '月別記録' }));
+    await clickAndFinish(user, '月別記録');
 
     expect(await screen.findByText('取得未完了。月別記録を開き直して再取得してください。')).toBeInTheDocument();
     expect(screen.queryByText('この月に表示できる記録はありません')).toBeNull();
     expect(screen.getByText('業務日が確認できない記録は、この一覧に表示されません')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: '閉じる' }));
+    await clickAndFinish(user, '閉じる');
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
-    await user.click(screen.getByRole('button', { name: '月別記録' }));
+    await clickAndFinish(user, '月別記録');
     expect(await screen.findByText('この月に表示できる記録はありません')).toBeInTheDocument();
     expect(screen.queryByText('取得未完了。月別記録を開き直して再取得してください。')).toBeNull();
     view.unmount();
@@ -105,7 +137,7 @@ describe('KioskMonthlyRecords', () => {
     view.rerender(<KioskMonthlyRecords userId="U002" userName="佐藤" readRecords={readRecords} />);
     expect(readRecords).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: '月別記録' }));
+    await clickAndFinish(user, '月別記録');
     expect(await screen.findByText('佐藤 様の月別記録')).toBeInTheDocument();
     expect(readRecords).toHaveBeenCalledTimes(1);
     expect(readRecords.mock.calls[0]?.[0]).toBe('U002');
@@ -113,6 +145,10 @@ describe('KioskMonthlyRecords', () => {
 
   it('drops the previous user when the open dialog changes users', async () => {
     const user = userEvent.setup();
+    const month = tokyoMonth();
+    const previousMonth = shiftMonth(month, -1);
+    const currentUserRecord = `${dayInMonth(month, 3)} 完了`;
+    const nextUserRecord = `${dayInMonth(previousMonth, 20)} スキップ`;
     let releaseFirst: (() => void) | undefined;
     const firstGate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
@@ -120,24 +156,40 @@ describe('KioskMonthlyRecords', () => {
     const readRecords = vi.fn(async (userId: string) => {
       if (userId === 'U001') {
         await firstGate;
-        return [record({ userId: 'U001', date: '2026-12-03', id: 'u001' })];
+        return [record({
+          userId: 'U001',
+          date: dayInMonth(month, 3),
+          id: 'u001',
+        })];
       }
-      return [record({ userId: 'U002', date: '2026-11-20', id: 'u002', status: 'skipped' })];
+      return [record({
+        userId: 'U002',
+        date: dayInMonth(previousMonth, 20),
+        id: 'u002',
+        status: 'skipped',
+      })];
     });
 
     const view = render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords} />);
-    await user.click(screen.getByRole('button', { name: '月別記録' }));
+    await clickAndFinish(user, '月別記録');
     expect(await screen.findByText('取得中…')).toBeInTheDocument();
 
-    view.rerender(<KioskMonthlyRecords userId="U002" userName="佐藤" readRecords={readRecords} />);
-    expect(await screen.findByText('2026-11-20 スキップ')).toBeInTheDocument();
-    expect(screen.queryByText('2026-12-03 完了')).toBeNull();
+    await act(async () => {
+      view.rerender(<KioskMonthlyRecords userId="U002" userName="佐藤" readRecords={readRecords} />);
+      await settleScreen();
+    });
+    expect(await screen.findByText(nextUserRecord)).toBeInTheDocument();
+    expect(screen.queryByText(currentUserRecord)).toBeNull();
     expect(screen.getByText('佐藤 様の月別記録')).toBeInTheDocument();
 
-    releaseFirst?.();
-    await waitFor(() => {
-      expect(screen.queryByText('2026-12-03 完了')).toBeNull();
+    await act(async () => {
+      releaseFirst?.();
+      await firstGate;
+      await settleScreen();
     });
-    expect(screen.getByText('2026-11-20 スキップ')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByText(currentUserRecord)).toBeNull();
+    });
+    expect(screen.getByText(nextUserRecord)).toBeInTheDocument();
   });
 });
