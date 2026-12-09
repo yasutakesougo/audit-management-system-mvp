@@ -76,7 +76,7 @@ function MonthlyResults({ userId, month, readRecords }: {
     return <Alert severity="warning">取得未完了。月別記録を開き直して再取得してください。</Alert>;
   }
   if (result.records.length === 0) {
-    return <Typography role="status">この月の記録はありません（0件）。</Typography>;
+    return <Typography role="status">この月に表示できる記録はありません</Typography>;
   }
   return (
     <Stack component="ul" spacing={1} sx={{ pl: 2 }}>
@@ -114,6 +114,9 @@ export function KioskMonthlyRecords({ userId, userName, readRecords }: {
                 <Button onClick={() => setMonth((current) => shiftMonth(current, 1))}>翌月</Button>
                 <Button onClick={() => setMonth('')}>閉じる</Button>
               </Stack>
+              <Typography sx={{ mb: 2 }}>
+                業務日が確認できない記録は、この一覧に表示されません
+              </Typography>
               <MonthlyResults
                 key={JSON.stringify([userId, month])}
                 userId={userId}

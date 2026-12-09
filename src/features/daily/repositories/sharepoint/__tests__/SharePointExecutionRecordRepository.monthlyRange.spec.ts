@@ -103,6 +103,44 @@ describe('SharePointExecutionRecordRepository monthly range', () => {
     expect(rangeCalls.some(([url]) => lastIdOf(String(url)) > 1)).toBe(false);
   });
 
+  it('keeps a real title date, including a leap day, and ignores save timestamps', async () => {
+    const { repo } = createRepo(async (url) => {
+      const lastId = lastIdOf(url);
+      if (lastId !== 0) return ok({ value: [] });
+      return ok({
+        value: [
+          row(1, 'U001', '2024-02-29'),
+          { ...row(2, 'U001', '2024-02-01'), Title: '2025-02-29-U001-slot-2' },
+          { ...row(3, 'U001', '2024-02-01'), Title: '2024-02-30-U001-slot-3' },
+          { ...row(4, 'U001', '2024-02-01'), Title: '2024-02-2' },
+          { ...row(5, 'U001', '2024-02-01'), Title: '' },
+          {
+            ...row(6, 'U001', '2024-02-01'),
+            Title: 'saved-later',
+            Created: '2024-02-15T00:00:00Z',
+            Recorded_x0020_At: '2024-02-15T00:00:00Z',
+          },
+          {
+            ...row(7, 'U001', '2026-11-30'),
+            Created: '2026-12-01T00:00:00Z',
+            Recorded_x0020_At: '2026-12-01T00:00:00Z',
+          },
+          row(8, 'U002', '2024-02-29'),
+        ],
+      });
+    });
+
+    const leapMonth = await repo.getCompleteRecordsInRange('U001', '2024-02-01', '2024-02-29');
+    expect(leapMonth.map((record) => record.date)).toEqual(['2024-02-29']);
+    expect(leapMonth.every((record) => record.userId === 'U001')).toBe(true);
+
+    const november = await repo.getCompleteRecordsInRange('U001', '2026-11-01', '2026-11-30');
+    expect(november.map((record) => record.date)).toEqual(['2026-11-30']);
+
+    const december = await repo.getCompleteRecordsInRange('U001', '2026-12-01', '2026-12-31');
+    expect(december).toEqual([]);
+  });
+
   it('rejects when another data page still arrives after the page cap', async () => {
     const { repo } = createRepo(async (url) => {
       const lastId = lastIdOf(url);

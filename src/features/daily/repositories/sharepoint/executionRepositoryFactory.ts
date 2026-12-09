@@ -24,6 +24,7 @@ import type { ExecutionRecordRepository, ExecutionRecordUpsertOptions } from '..
 import type { ExecutionRecord } from '../../domain/legacy/executionRecordTypes';
 import { SharePointExecutionRecordRepository } from './SharePointExecutionRecordRepository';
 import type { SpFetchFn } from '@/lib/sp/spLists';
+import { realBusinessDateFromRawTitle } from '@/features/daily/domain/monthlyBusinessDate';
 import {
   normalizeExecutionDate,
   normalizeExecutionUserId,
@@ -175,11 +176,18 @@ function createLocalStorageExecutionAdapter(
       const normalizedUserId = normalizeExecutionUserId(userId);
       const normalizedFrom = normalizeExecutionDate(from);
       const normalizedTo = normalizeExecutionDate(to);
-      const records = store.getRecordsInRange(userId, from, to).filter((record) => (
-        normalizeExecutionUserId(record.userId) === normalizedUserId
-        && normalizeExecutionDate(record.date) >= normalizedFrom
-        && normalizeExecutionDate(record.date) <= normalizedTo
-      ));
+      const records = store.getRecordsInRange(userId, from, to).flatMap((record) => {
+        const businessDate = realBusinessDateFromRawTitle(record.id);
+        if (
+          !businessDate
+          || businessDate < normalizedFrom
+          || businessDate > normalizedTo
+          || normalizeExecutionUserId(record.userId) !== normalizedUserId
+        ) {
+          return [];
+        }
+        return [{ ...record, date: businessDate }];
+      });
       if (signal?.aborted) throw new DOMException('Range lookup aborted', 'AbortError');
       return records;
     },

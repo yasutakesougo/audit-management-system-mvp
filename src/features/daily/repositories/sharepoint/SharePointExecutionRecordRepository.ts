@@ -19,6 +19,7 @@ import { DailyRecordSchemaResolver } from './modules/SchemaResolver';
 import { normalizeScheduleItemId } from '@/features/daily/utils/normalizeScheduleItemId';
 import { isKioskRecordDebugEnabled } from '@/lib/debug/kioskRecordDebug';
 import { readSharePointText } from './utils/readSharePointText';
+import { realBusinessDateFromRawTitle } from '@/features/daily/domain/monthlyBusinessDate';
 import {
   normalizeExecutionDate,
   normalizeExecutionUserId,
@@ -741,13 +742,15 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     );
     this.throwIfRangeAborted(signal, 'Range lookup');
 
-    return rows
-      .map((item) => this.mapToDomain(item, rf))
-      .filter((record) => (
-        normalizeExecutionUserId(record.userId) === normalizedUserId
-        && normalizeExecutionDate(record.date) >= normalizedFrom
-        && normalizeExecutionDate(record.date) <= normalizedTo
-      ));
+    const confirmed: ExecutionRecord[] = [];
+    for (const item of rows) {
+      const businessDate = realBusinessDateFromRawTitle(item.Title);
+      if (!businessDate || businessDate < normalizedFrom || businessDate > normalizedTo) continue;
+      const record = this.mapToDomain(item, rf);
+      if (normalizeExecutionUserId(record.userId) !== normalizedUserId) continue;
+      confirmed.push({ ...record, date: businessDate });
+    }
+    return confirmed;
   }
 
   async getRecords(

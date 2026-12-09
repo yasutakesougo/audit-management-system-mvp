@@ -45,6 +45,7 @@ describe('KioskMonthlyRecords', () => {
     expect(await screen.findByText('2026-12-09 完了')).toBeInTheDocument();
     expect(screen.getByText(month)).toBeInTheDocument();
     expect(screen.getByText('山田 様の月別記録')).toBeInTheDocument();
+    expect(screen.getByText('業務日が確認できない記録は、この一覧に表示されません')).toBeInTheDocument();
     const dates = screen.getAllByText(/2026-12-0[19] 完了/).map((node) => node.textContent);
     expect(dates).toEqual(['2026-12-09 完了', '2026-12-01 完了']);
     expect(readRecords).toHaveBeenCalledTimes(1);
@@ -83,14 +84,15 @@ describe('KioskMonthlyRecords', () => {
     await user.click(screen.getByRole('button', { name: '月別記録' }));
 
     expect(await screen.findByText('取得未完了。月別記録を開き直して再取得してください。')).toBeInTheDocument();
-    expect(screen.queryByText('この月の記録はありません（0件）。')).toBeNull();
+    expect(screen.queryByText('この月に表示できる記録はありません')).toBeNull();
+    expect(screen.getByText('業務日が確認できない記録は、この一覧に表示されません')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '閉じる' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     await user.click(screen.getByRole('button', { name: '月別記録' }));
-    expect(await screen.findByText('この月の記録はありません（0件）。')).toBeInTheDocument();
+    expect(await screen.findByText('この月に表示できる記録はありません')).toBeInTheDocument();
     expect(screen.queryByText('取得未完了。月別記録を開き直して再取得してください。')).toBeNull();
     view.unmount();
   });
