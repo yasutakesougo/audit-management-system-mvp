@@ -262,5 +262,3 @@ export const spTelemetryStore = {
 if (typeof window !== 'undefined') {
   (window as unknown as { spTelemetryStore: typeof spTelemetryStore }).spTelemetryStore = spTelemetryStore;
 }
-
-import './dumpSpTelemetry';

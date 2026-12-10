@@ -352,6 +352,7 @@ export function createSpFetch(deps: SpFetchDeps) {
   const readLane = new Semaphore(5);
   const writeLane = new Semaphore(2);
   const provisionLane = new Semaphore(1);
+  const inflightGets = new Map<string, Promise<Response>>();
 
   const resolveDirectUrl = (targetPath: string) => {
     if (/^https?:\/\//i.test(targetPath)) return targetPath;
@@ -437,54 +438,67 @@ export function createSpFetch(deps: SpFetchDeps) {
     }
 
     // ── Real fetch ──
-    const skipAuthCheck = shouldSkipLogin(config) || isE2eMsalMockEnabled(config);
-    let initialToken: string | null = null;
-    let refreshed = false; // Track to prevent infinite refresh loops or multiple calls per request
+    const requestHeaders = toHeaders(init.headers);
+    const rawAccept = requestHeaders.get('Accept')?.trim();
+    const normalizedAccept =
+      !rawAccept || rawAccept === '*/*' || rawAccept.toLowerCase() === 'undefined'
+        ? 'application/json;odata=nometadata'
+        : rawAccept.toLowerCase();
+    const canCoalesce =
+      method === 'GET' &&
+      !init.signal &&
+      !spOptions.skipRetry &&
+      spOptions.retries === undefined;
 
-    if (!skipAuthCheck) {
-      initialToken = await acquireToken();
-      if (!initialToken) throw new AuthRequiredError();
-    }
+    const executeRealFetch = async (): Promise<Response> => {
+      const skipAuthCheck = shouldSkipLogin(config) || isE2eMsalMockEnabled(config);
+      let initialToken: string | null = null;
+      let refreshed = false; // Track to prevent infinite refresh loops or multiple calls per request
+
+      if (!skipAuthCheck) {
+        initialToken = await acquireToken();
+        if (!initialToken) throw new AuthRequiredError();
+      }
     
-    if (debugEnabled && tokenMetricsCarrier.__TOKEN_METRICS__) {
-      dbg('token metrics snapshot', tokenMetricsCarrier.__TOKEN_METRICS__);
-    }
+      if (debugEnabled && tokenMetricsCarrier.__TOKEN_METRICS__) {
+        dbg('token metrics snapshot', tokenMetricsCarrier.__TOKEN_METRICS__);
+      }
 
-    let url = resolveUrl(resolvedPath, diagnosticReadonly);
-    const isProxyRequest = url.startsWith('/api/sp-proxy');
-    const correlationEnabled = isProxyRequest && isSpProxyCorrelationEnabled(config);
-    const diagnosticId = correlationEnabled ? createSpProxyDiagnosticId() : undefined;
-    const queuedAt = Date.now();
+      let url = resolveUrl(resolvedPath, diagnosticReadonly);
+      const isProxyRequest = url.startsWith('/api/sp-proxy');
+      const correlationEnabled = isProxyRequest && isSpProxyCorrelationEnabled(config);
+      const diagnosticId = correlationEnabled ? createSpProxyDiagnosticId() : undefined;
+      const queuedAt = Date.now();
 
-    // Observability span
-    const span = startFetchSpan({ layer: 'sp', method, path: resolvedPath });
+      // Observability span
+      const span = startFetchSpan({ layer: 'sp', method, path: resolvedPath });
 
-    const isUpdate = ['POST', 'PUT', 'PATCH', 'MERGE', 'DELETE'].includes(method);
-    const skipRetry = spOptions.skipRetry ?? false;
+      const isUpdate = ['POST', 'PUT', 'PATCH', 'MERGE', 'DELETE'].includes(method);
+      const skipRetry = spOptions.skipRetry ?? false;
     
-    const lane = resolveLane(url, method);
-    const effectiveRetries =
-      lane === 'provisioning'
-        ? 0
-        : (spOptions.retries ?? retrySettings.maxAttempts - 1);
+      const lane = resolveLane(url, method);
+      const effectiveRetries =
+        lane === 'provisioning'
+          ? 0
+          : (spOptions.retries ?? retrySettings.maxAttempts - 1);
     
-    const maxRetries = effectiveRetries;
-    const baseDelay = retrySettings.baseDelay;
-    const capDelay = retrySettings.capDelay;
+      const maxRetries = effectiveRetries;
+      const baseDelay = retrySettings.baseDelay;
+      const capDelay = retrySettings.capDelay;
     
-    // Default 30s timeout only if no signal is provided by the caller
-    // Reverting to more stable version: only use signal if provided.
-    // If we want a default timeout, it should be handled by the caller or a higher layer.
-    const mergedSignal = init.signal ?? undefined;
+      // Default 30s timeout only if no signal is provided by the caller
+      // Reverting to more stable version: only use signal if provided.
+      // If we want a default timeout, it should be handled by the caller or a higher layer.
+      const mergedSignal = init.signal ?? undefined;
 
-    const release =
-      lane === 'provisioning'
-        ? await provisionLane.acquire()
-        : lane === 'write'
-        ? await writeLane.acquire()
-        : await readLane.acquire();
+      const release =
+        lane === 'provisioning'
+          ? await provisionLane.acquire()
+          : lane === 'write'
+          ? await writeLane.acquire()
+          : await readLane.acquire();
 
-    try {
+      try {
       const startedAt = Date.now();
       const queuedMs = startedAt - queuedAt;
 
@@ -831,9 +845,32 @@ export function createSpFetch(deps: SpFetchDeps) {
         }
       }
 
-      throw new Error(`Unreachable retry loop exit: ${url}`);
-    } finally {
-      release();
+        throw new Error(`Unreachable retry loop exit: ${url}`);
+      } finally {
+        release();
+      }
+    };
+
+    if (!canCoalesce) {
+      return executeRealFetch();
     }
+
+    const cloneIfPossible = (res: Response): Response =>
+      typeof res.clone === 'function' ? res.clone() : res;
+
+    const coalesceKey = `${diagnosticReadonly ? 'ro' : 'rw'}:${resolveUrl(resolvedPath, diagnosticReadonly)}:${normalizedAccept}`;
+    const existing = inflightGets.get(coalesceKey);
+    if (existing) {
+      const sharedResponse = await existing;
+      enforceReadonlyBoundary();
+      return cloneIfPossible(sharedResponse);
+    }
+
+    const requestPromise = executeRealFetch().finally(() => {
+      inflightGets.delete(coalesceKey);
+    });
+    inflightGets.set(coalesceKey, requestPromise);
+    const sharedResponse = await requestPromise;
+    return cloneIfPossible(sharedResponse);
   };
 }

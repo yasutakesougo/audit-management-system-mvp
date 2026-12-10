@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, Typography, IconButton, Paper, Grid, Button, Chip, Stack, Alert, Snackbar, TextField, CircularProgress, Dialog, DialogTitle, DialogContent, DialogContentText, DialogActions } from '@mui/material';
+import { Box, Typography, IconButton, Paper, Grid, Button, Chip, Stack, Alert, Snackbar, CircularProgress } from '@mui/material';
 import ArrowBackIcon from '@mui/icons-material/ArrowBack';
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -9,7 +9,7 @@ import { KioskProcedureHistoryPanel } from './KioskProcedureHistoryPanel';
 import { appendKioskSearchParams } from '../utils/navigation';
 import { useUser } from '@/features/users/useUsers';
 import { useProcedureData } from '@/features/daily/hooks/useProcedureData';
-import { useExecutionRecord, type SaveConfirmation } from '@/features/daily/hooks/useExecutionRecord';
+import { useExecutionRecord } from '@/features/daily/hooks/useExecutionRecord';
 import { resolveKioskRecordDate } from '../utils/kioskDate';
 import {
   normalizeScheduleItemId,
@@ -22,121 +22,21 @@ import { resolveProcedureUserQueryCandidates } from '../utils/resolveProcedureUs
 import { useKioskAttendance } from '../hooks/useKioskAttendance';
 import { KioskProcedureRecordSummary } from './KioskProcedureRecordSummary';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
-
-type RecordSnapshot = {
-  id: string;
-  status: string;
-  recordedAt: string;
-  memo: string;
-} | null;
-
-const createRecordSnapshot = (r: ExecutionRecord | undefined): RecordSnapshot => {
-  if (!r) return null;
-  return {
-    id: String(r.id ?? ''),
-    status: String(r.status ?? ''),
-    recordedAt: String(r.recordedAt ?? ''),
-    memo: String(r.memo ?? ''),
-  };
-};
-
-type ShapedSaveConfirmation = Extract<SaveConfirmation, { outcome: 'unique' | 'unclassified' }>;
-
-const isShapedSaveConfirmation = (
-  value: unknown,
-  outcome: ShapedSaveConfirmation['outcome'],
-): value is ShapedSaveConfirmation => {
-  if (typeof value !== 'object' || value === null) return false;
-  const candidate = value as Partial<ShapedSaveConfirmation>;
-  return candidate.outcome === outcome
-    && typeof candidate.identityKey === 'string'
-    && typeof candidate.generation === 'number'
-    && typeof candidate.record === 'object'
-    && candidate.record !== null;
-};
-
-const isUniqueSaveConfirmation = (
-  value: unknown,
-): value is Extract<SaveConfirmation, { outcome: 'unique' }> => isShapedSaveConfirmation(value, 'unique');
-
-// Positive evidence of a classifier-less local save, not a target match.
-// useExecutionRecord.ts confirmSavedRecord returns outcome 'unclassified' only after
-// commitUpsert's upsertRecord has resolved and classifyRef.current is absent
-// (useExecutionRecord.ts:288-292, called from :343).
-const isClassifierLessLocalSave = (
-  value: unknown,
-): value is Extract<SaveConfirmation, { outcome: 'unclassified' }> => isShapedSaveConfirmation(value, 'unclassified');
-
-const isSkippedSaveResult = (
-  value: unknown,
-): value is Extract<SaveConfirmation, { outcome: 'skipped' }> => (
-  typeof value === 'object'
-  && value !== null
-  && (value as { outcome?: unknown }).outcome === 'skipped'
-);
-
-const isRecordSnapshotEqual = (a: RecordSnapshot, b: RecordSnapshot): boolean => {
-  if (a === null && b === null) return true;
-  if (a === null || b === null) return false;
-  return (
-    a.id === b.id &&
-    a.status === b.status &&
-    a.recordedAt === b.recordedAt &&
-    a.memo === b.memo
-  );
-};
-
-const EMPTY_ATTENDANCE_USER_CANDIDATES: string[] = [];
-
-const MOOD_CHIPS = ['落ち着いていた', '不安そう', '拒否あり', '興奮あり', '切り替え困難'];
-const ACTION_CHIPS = ['見守り', '声かけ', '環境調整', '活動変更', '距離を取る', 'クールダウン'];
-const RESULT_CHIPS = ['改善した', '変化なし', '悪化した', '途中で落ち着いた'];
-
-const buildScheduleItemIdCandidates = (
-  procedure: { id?: unknown; rowNo?: unknown } | null,
-  slotKey: string | undefined,
-): string[] => {
-  const keys = new Set<string>();
-  const push = (value: unknown) => {
-    const normalized = normalizeScheduleItemId(value);
-    if (normalized) keys.add(normalized);
-  };
-
-  const rowNo = normalizeScheduleItemId(procedure?.rowNo);
-  const slotIndex = Number.parseInt(String(slotKey ?? ''), 10);
-  const indexPlusOne = Number.isNaN(slotIndex) ? '' : String(slotIndex + 1);
-  const rowCandidates = [rowNo, indexPlusOne].filter(Boolean);
-
-  push(procedure?.id);
-  // Do not add raw route-index based candidates.
-  // route index is 0-based and can collide with rowNo-based persisted records.
-  for (const rowCandidate of rowCandidates) {
-    push(rowCandidate);
-    push(`base-${rowCandidate}`);
-    push(`row-${rowCandidate}`);
-    push(`procedure-${rowCandidate}`);
-    push(`slot-${rowCandidate}`);
-    push(`slot_${rowCandidate}`);
-    push(`step-${rowCandidate}`);
-  }
-
-  return Array.from(keys);
-};
-
-type OutcomeHold = {
-  screenKey: string;
-  identityKey: string;
-  seq: number;
-  attemptId: number;
-};
-
-// The newer attempt keeps ownership of the hold. The release point is the
-// later of the two ends, so only a recheck started after both ended clears it.
-function mergeOutcomeHold(existing: OutcomeHold | undefined, incoming: OutcomeHold): OutcomeHold {
-  if (!existing) return incoming;
-  const owner = existing.attemptId > incoming.attemptId ? existing : incoming;
-  return { ...owner, seq: Math.max(existing.seq, incoming.seq) };
-}
+import {
+  buildScheduleItemIdCandidates,
+  createRecordSnapshot,
+  EMPTY_ATTENDANCE_USER_CANDIDATES,
+  isClassifierLessLocalSave,
+  isRecordSnapshotEqual,
+  isSkippedSaveResult,
+  isUniqueSaveConfirmation,
+  mergeOutcomeHold,
+  type OutcomeHold,
+  type RecordSnapshot,
+  type ShapedSaveConfirmation,
+} from './kioskProcedureDetailHelpers';
+import { KioskObservationPanel } from './KioskObservationPanel';
+import { KioskProcedureConfirmDialogs } from './KioskProcedureConfirmDialogs';
 
 export const KioskProcedureDetailScreen: React.FC = () => {
   const navigate = useNavigate();
@@ -210,7 +110,7 @@ export const KioskProcedureDetailScreen: React.FC = () => {
     return verifiedUserCandidates;
   }, [verifiedUserCandidates]);
   const fallbackScheduleItemIds = React.useMemo(
-    () => buildScheduleItemIdCandidates(procedure, slotKey),
+    () => buildScheduleItemIdCandidates(procedure, slotKey, normalizeScheduleItemId),
     [procedure, slotKey],
   );
   const fallbackUserIds = React.useMemo(
@@ -1284,160 +1184,25 @@ export const KioskProcedureDetailScreen: React.FC = () => {
 
       {/* 観察記録の入力パネル */}
       {showObservations && (
-        <Paper
-          elevation={0}
-          sx={{
-            p: 4,
-            mb: 4,
-            borderRadius: 6,
-            border: '2px solid',
-            borderColor: 'warning.light',
-            bgcolor: 'warning.lighter',
+        <KioskObservationPanel
+          selectedMood={selectedMood}
+          selectedAction={selectedAction}
+          selectedResult={selectedResult}
+          textMemo={textMemo}
+          isObservationInputBlocked={isObservationInputBlocked}
+          isCompleted={isCompleted}
+          isSaving={isSaving}
+          isDeleting={isDeleting}
+          isRecordMutationBlocked={isRecordMutationBlocked}
+          isAbsent={isAbsent}
+          onUpdateFields={updateFormState}
+          onRequestRevert={() => {
+            if (holdActive || isRecordMutationBlocked || isSaving || isDeleting || isAbsent) return;
+            setDeleteDialogOpen(true);
           }}
-          data-testid="kiosk-observation-panel"
-        >
-          <Typography variant="h5" color="primary.main" sx={{ mb: 3, fontWeight: 'bold', display: 'flex', alignItems: 'center' }}>
-            <Box sx={{ width: 8, height: 24, bgcolor: 'primary.main', mr: 2, borderRadius: 1 }} />
-            手順記録の作成
-          </Typography>
-
-          <Stack spacing={4}>
-            {/* 1. 本人の様子 */}
-            <Box>
-              <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1.5, color: 'text.secondary' }}>
-                本人の様子
-              </Typography>
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                {MOOD_CHIPS.map((chip) => {
-                  const active = selectedMood === chip;
-                  return (
-                    <Chip
-                      key={chip}
-                      label={chip}
-                      onClick={() => updateFormState({ mood: active ? '' : chip })}
-                      disabled={isObservationInputBlocked}
-                      color={active ? 'warning' : 'default'}
-                      variant={active ? 'filled' : 'outlined'}
-                      sx={{ fontSize: '1.1rem', py: 2.5, px: 1, borderRadius: 3, fontWeight: active ? 'bold' : 'normal' }}
-                      data-testid={`mood-chip-${chip}`}
-                    />
-                  );
-                })}
-              </Stack>
-            </Box>
-
-            {/* 2. 支援者の対応 */}
-            <Box>
-              <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1.5, color: 'text.secondary' }}>
-                支援者の対応
-              </Typography>
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                {ACTION_CHIPS.map((chip) => {
-                  const active = selectedAction === chip;
-                  return (
-                    <Chip
-                      key={chip}
-                      label={chip}
-                      onClick={() => updateFormState({ action: active ? '' : chip })}
-                      disabled={isObservationInputBlocked}
-                      color={active ? 'warning' : 'default'}
-                      variant={active ? 'filled' : 'outlined'}
-                      sx={{ fontSize: '1.1rem', py: 2.5, px: 1, borderRadius: 3, fontWeight: active ? 'bold' : 'normal' }}
-                      data-testid={`action-chip-${chip}`}
-                    />
-                  );
-                })}
-              </Stack>
-            </Box>
-
-            {/* 3. 変化 */}
-            <Box>
-              <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1.5, color: 'text.secondary' }}>
-                変化
-              </Typography>
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-                {RESULT_CHIPS.map((chip) => {
-                  const active = selectedResult === chip;
-                  return (
-                    <Chip
-                      key={chip}
-                      label={chip}
-                      onClick={() => updateFormState({ result: active ? '' : chip })}
-                      disabled={isObservationInputBlocked}
-                      color={active ? 'warning' : 'default'}
-                      variant={active ? 'filled' : 'outlined'}
-                      sx={{ fontSize: '1.1rem', py: 2.5, px: 1, borderRadius: 3, fontWeight: active ? 'bold' : 'normal' }}
-                      data-testid={`result-chip-${chip}`}
-                    />
-                  );
-                })}
-              </Stack>
-            </Box>
-
-            {/* 4. メモ */}
-            <Box>
-              <Typography variant="h6" sx={{ fontWeight: 'bold', mb: 1.5, color: 'text.secondary' }}>
-                メモ (自由記述)
-              </Typography>
-              <TextField
-                fullWidth
-                multiline
-                rows={3}
-                variant="outlined"
-                placeholder="様子や対応について、その他の補足事項があれば入力してください"
-                value={textMemo}
-                onChange={(e) => updateFormState({ memo: e.target.value })}
-                disabled={isObservationInputBlocked}
-                sx={{
-                  bgcolor: 'background.paper',
-                  borderRadius: 3,
-                  '& .MuiOutlinedInput-root': {
-                    borderRadius: 3,
-                  }
-                }}
-                inputProps={{ 'data-testid': 'kiosk-observation-memo' }}
-              />
-            </Box>
-
-            {/* 操作ボタン */}
-            <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ pt: 2 }}>
-              {isCompleted && (
-                <Button
-                  variant="outlined"
-                  color="error"
-                  onClick={() => {
-                    if (holdActive || isRecordMutationBlocked || isSaving || isDeleting || isAbsent) return;
-                    setDeleteDialogOpen(true);
-                  }}
-                  sx={{ py: 1.5, px: 3, borderRadius: 3, fontSize: '1.1rem', mr: 'auto' }}
-                  disabled={isSaving || isDeleting || isRecordMutationBlocked || isAbsent}
-                  data-testid="kiosk-observation-revert"
-                >
-                  記録を取り消す
-                </Button>
-              )}
-              <Button
-                variant="outlined"
-                color="inherit"
-                onClick={() => navigate(appendKioskSearchParams(`/kiosk/users/${userId}/procedures`, location.search))}
-                sx={{ py: 1.5, px: 3, borderRadius: 3, fontSize: '1.1rem' }}
-                disabled={isSaving || isDeleting}
-              >
-                一覧に戻る
-              </Button>
-              <Button
-                variant="contained"
-                color="primary"
-                onClick={handleSave}
-                sx={{ py: 1.5, px: 4, borderRadius: 3, fontSize: '1.1rem', fontWeight: 'bold' }}
-                disabled={isSaving || isDeleting || isRecordMutationBlocked || isAbsent}
-                data-testid="kiosk-observation-submit"
-              >
-                記録を保存する
-              </Button>
-            </Stack>
-          </Stack>
-        </Paper>
+          onNavigateBack={() => navigate(appendKioskSearchParams(`/kiosk/users/${userId}/procedures`, location.search))}
+          onSave={handleSave}
+        />
       )}
 
       {showSuccess && (
@@ -1499,89 +1264,19 @@ export const KioskProcedureDetailScreen: React.FC = () => {
         </Alert>
       </Snackbar>
 
-      {/* 削除確認ダイアログ */}
-      <Dialog
-        open={deleteDialogOpen}
-        onClose={() => !isDeleting && setDeleteDialogOpen(false)}
-        aria-labelledby="delete-dialog-title"
-        aria-describedby="delete-dialog-description"
-        PaperProps={{
-          sx: { borderRadius: 4, p: 2 }
-        }}
-      >
-        <DialogTitle id="delete-dialog-title" sx={{ fontWeight: 'bold', fontSize: '1.3rem' }}>
-          記録を取り消しますか？
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText id="delete-dialog-description" sx={{ fontSize: '1.1rem', color: 'text.primary' }}>
-            この手順の実施記録とメモを完全に削除し、未実施の状態に戻します。この操作は取り消せません。
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button
-            variant="outlined"
-            color="secondary"
-            onClick={() => setDeleteDialogOpen(false)}
-            disabled={isDeleting}
-            sx={{ borderRadius: 3, px: 3 }}
-          >
-            キャンセル
-          </Button>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={handleDelete}
-            disabled={isDeleting || isSaving || isRecordMutationBlocked || isAbsent || !resolvedUserId}
-            sx={{ borderRadius: 3, px: 3, fontWeight: 'bold' }}
-            autoFocus
-            data-testid="kiosk-observation-revert-confirm"
-          >
-            {isDeleting ? '取り消し中...' : '取り消す'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
-      {/* 下書き破棄確認ダイアログ */}
-      <Dialog
-        open={isDiscardDialogOpen}
-        onClose={handleCloseDiscardDialog}
-        aria-labelledby="discard-dialog-title"
-        aria-describedby="discard-dialog-description"
-        PaperProps={{
-          sx: { borderRadius: 4, p: 2 }
-        }}
-        data-testid="kiosk-discard-draft-dialog"
-      >
-        <DialogTitle id="discard-dialog-title" sx={{ fontWeight: 'bold', fontSize: '1.3rem' }}>
-          下書きを破棄して戻りますか？
-        </DialogTitle>
-        <DialogContent>
-          <DialogContentText id="discard-dialog-description" sx={{ fontSize: '1.1rem', color: 'text.primary' }}>
-            最新の実施記録を確認できないため、保存・取消ができません。入力中の下書き（観察記録・メモ）を破棄して一覧画面に戻りますか？この操作は取り消せません。
-          </DialogContentText>
-        </DialogContent>
-        <DialogActions sx={{ px: 3, pb: 2, gap: 1 }}>
-          <Button
-            variant="outlined"
-            color="secondary"
-            onClick={handleCloseDiscardDialog}
-            sx={{ borderRadius: 3, px: 3 }}
-            data-testid="kiosk-discard-dialog-cancel"
-          >
-            編集を続ける
-          </Button>
-          <Button
-            variant="contained"
-            color="error"
-            onClick={handleConfirmDiscard}
-            sx={{ borderRadius: 3, px: 3, fontWeight: 'bold' }}
-            autoFocus
-            data-testid="kiosk-discard-dialog-confirm"
-          >
-            下書きを破棄して戻る
-          </Button>
-        </DialogActions>
-      </Dialog>
+      <KioskProcedureConfirmDialogs
+        deleteDialogOpen={deleteDialogOpen}
+        isDeleting={isDeleting}
+        isSaving={isSaving}
+        isRecordMutationBlocked={isRecordMutationBlocked}
+        isAbsent={isAbsent}
+        hasResolvedUserId={Boolean(resolvedUserId)}
+        onCloseDeleteDialog={() => setDeleteDialogOpen(false)}
+        onConfirmDelete={handleDelete}
+        isDiscardDialogOpen={isDiscardDialogOpen}
+        onCloseDiscardDialog={handleCloseDiscardDialog}
+        onConfirmDiscard={handleConfirmDiscard}
+      />
 
       {/* 削除成功メッセージ */}
       <Snackbar 
