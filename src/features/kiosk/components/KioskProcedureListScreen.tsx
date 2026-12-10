@@ -685,9 +685,27 @@ export const KioskProcedureListScreen: React.FC = () => {
   }
 
   return (
-    <Box sx={{ p: 4, height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <Box sx={{ px: 4, pb: 4, height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* ヘッダーセクション */}
-      <Box sx={{ mb: 4, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+      <Box
+        sx={{
+          position: 'sticky',
+          top: 0,
+          zIndex: 2,
+          mx: -4,
+          px: 4,
+          pt: 4,
+          pb: 2,
+          mb: 2,
+          bgcolor: 'background.default',
+          borderBottom: 1,
+          borderColor: 'divider',
+          display: 'flex',
+          alignItems: 'flex-start',
+          justifyContent: 'space-between',
+          gap: 2,
+        }}
+      >
         <Box sx={{ display: 'flex', alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
           <IconButton
             component={RouterLink}
