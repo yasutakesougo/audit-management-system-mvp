@@ -129,6 +129,7 @@ const AppShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           }}
         >
           <AppShellV2
+            isKioskLayout={isExplicitKioskLayout}
             header={headerContent}
             sidebar={sidebarContent}
             footer={
