@@ -37,19 +37,26 @@ import {
 } from './kioskProcedureDetailHelpers';
 import { KioskObservationPanel } from './KioskObservationPanel';
 import { KioskProcedureConfirmDialogs } from './KioskProcedureConfirmDialogs';
+import { resolveKioskUserHandoff } from '../utils/kioskUserHandoff';
 
 export const KioskProcedureDetailScreen: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const { userId, slotKey } = useParams<{ userId: string; slotKey: string }>();
-  const { data: fetchedUser, status } = useUser(userId || '');
+  const reusedUser = React.useMemo(
+    () => resolveKioskUserHandoff(location.state, userId),
+    [location.state, userId],
+  );
+  const { data: fetchedUser, status: fetchedUserStatus } = useUser(reusedUser ? undefined : (userId || ''));
+  const status = reusedUser ? 'success' : fetchedUserStatus;
   const user = React.useMemo(() => {
+    if (reusedUser) return reusedUser;
     const lookup = String(userId ?? '');
     if (lookup.trim().length === 0 || !fetchedUser) return null;
     const matchesRouteId = String(fetchedUser.UserID ?? '') === lookup
       || String(fetchedUser.Id ?? '') === lookup;
     return matchesRouteId ? fetchedUser : null;
-  }, [fetchedUser, userId]);
+  }, [fetchedUser, reusedUser, userId]);
   const verifiedUserCandidates = React.useMemo(() => {
     if (!user) return [];
     const candidates: string[] = [];

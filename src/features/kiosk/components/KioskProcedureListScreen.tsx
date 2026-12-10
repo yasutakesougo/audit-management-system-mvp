@@ -31,6 +31,7 @@ import { resolveProcedureUserQueryCandidates } from '../utils/resolveProcedureUs
 import { isAuthRequiredError } from '@/lib/errors';
 import { useKioskAttendance } from '../hooks/useKioskAttendance';
 import { KioskProcedureRecordSummary } from './KioskProcedureRecordSummary';
+import { buildKioskUserHandoff } from '../utils/kioskUserHandoff';
 
 const buildProcedureMatchKeys = (
   procedure: { id?: unknown; rowNo?: unknown },
@@ -146,6 +147,10 @@ export const KioskProcedureListScreen: React.FC = () => {
   const hasFreshUserResult = hasIndividualUserLookup
     ? numericUserStatus === 'success' && Boolean(matchingNumericUser)
     : usersStatus === 'success' && Boolean(userByCode);
+  const detailRouteState = React.useMemo(() => {
+    const handoff = buildKioskUserHandoff(user, userId, hasFreshUserResult);
+    return handoff ? { kioskUserHandoff: handoff } : undefined;
+  }, [hasFreshUserResult, user, userId]);
   const isUserFreshnessUnconfirmed = Boolean(user && !hasFreshUserResult);
   const previousUserLookupIdRef = React.useRef(userLookupId);
   const userLookupJustChanged = previousUserLookupIdRef.current !== userLookupId;
@@ -901,14 +906,18 @@ export const KioskProcedureListScreen: React.FC = () => {
                 data-testid={`kiosk-procedure-card-${index}`}
               >
                 <Box
-                  onClick={() => navigate(appendKioskSearchParams(`/kiosk/users/${userId}/procedures/${index}`, location.search))}
+                  onClick={() => {
+                    const targetUrl = appendKioskSearchParams(`/kiosk/users/${userId}/procedures/${index}`, location.search);
+                    navigate(targetUrl, detailRouteState ? { state: detailRouteState } : undefined);
+                  }}
                   sx={{ p: 2.5, cursor: 'pointer' }}
                   role="button"
                   tabIndex={0}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
-                      navigate(appendKioskSearchParams(`/kiosk/users/${userId}/procedures/${index}`, location.search));
+                      const targetUrl = appendKioskSearchParams(`/kiosk/users/${userId}/procedures/${index}`, location.search);
+                      navigate(targetUrl, detailRouteState ? { state: detailRouteState } : undefined);
                     }
                   }}
                 >
