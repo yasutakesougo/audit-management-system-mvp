@@ -2,6 +2,9 @@ import { getApps, initializeApp } from 'firebase/app';
 import { connectFirestoreEmulator, getFirestore, type Firestore } from 'firebase/firestore';
 
 import { get, getFlag, getNumber } from '@/env';
+import { isFirestoreWriteAvailable } from './availability';
+
+export { isFirestoreWriteAvailable };
 
 type FirebaseConfig = {
   apiKey: string;
@@ -51,13 +54,6 @@ function createNoopFirebaseApp(config: FirebaseConfig) {
     options: config,
     automaticDataCollectionEnabled: false,
   };
-}
-
-export function isFirestoreWriteAvailable(): boolean {
-  const isE2E = getFlag('VITE_E2E', false);
-  if (isE2E) return false;
-  const config = readFirebaseConfig();
-  return hasConfiguredApiKey(config.apiKey);
 }
 
 export function getFirebaseApp() {

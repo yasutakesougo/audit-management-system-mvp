@@ -96,3 +96,12 @@ lane-assertion-result.json
 artifacts/purge-backups/
 /artifacts/live-measure-v1/
 .cleanup-audit/
+
+# Generated lint/test/audit reports (removed from git tracking)
+vitest-results.json
+lint_report.json
+test_results.txt
+test_output*.json
+eslint_out.txt
+src_warnings.txt
+audit_output*.json

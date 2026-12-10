@@ -200,10 +200,13 @@ export default defineConfig(({ mode }) => {
           rewrite: (path) => path.replace(/^\/sharepoint-api/, ''),
         },
       },
-      watch: {
-        usePolling: true,
-        interval: 1000,
-      },
+      watch:
+        env.VITE_USE_POLLING === '1'
+          ? {
+              usePolling: true,
+              interval: 1000,
+            }
+          : undefined,
     },
     resolve: {
       dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom', 'react-is'],
@@ -274,22 +277,27 @@ export default defineConfig(({ mode }) => {
             if (normalized.includes('date-fns')) {
               return 'date-fns';
             }
-            if (normalized.includes('/@mui/x-data-grid')) {
-              return 'datagrid';
-            }
             if (
               normalized.includes('/node_modules/react/') ||
               normalized.includes('/node_modules/react-dom/') ||
               normalized.includes('/node_modules/scheduler/') ||
-              normalized.includes('/react-markdown/') ||
               normalized.includes('/react-router') ||
               normalized.includes('/react-hot-toast/') ||
-              normalized.includes('/react-is/') ||
-              normalized.includes('/remark-') ||
-              normalized.includes('/rehype-') ||
-              normalized.includes('/micromark/')
+              normalized.includes('/react-is/')
             ) {
               return 'react';
+            }
+            if (
+              normalized.includes('/react-markdown/') ||
+              normalized.includes('/remark-') ||
+              normalized.includes('/rehype-') ||
+              normalized.includes('/micromark') ||
+              normalized.includes('/mdast-util-') ||
+              normalized.includes('/hast-util-') ||
+              normalized.includes('/unist-util-') ||
+              normalized.includes('/vfile')
+            ) {
+              return 'vendor-markdown';
             }
             // recharts in its own chunk to break circular mui→react→mui
             if (normalized.includes('recharts')) {

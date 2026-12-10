@@ -5,6 +5,10 @@ on:
     - cron: '0 18 1 * *' # JST 03:00 on the 1st of each month
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   npm-audit:
     runs-on: ubuntu-latest
