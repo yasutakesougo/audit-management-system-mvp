@@ -99,7 +99,7 @@ export function KioskMonthlyRecords({ userId, userName, readRecords }: {
   const open = month !== '';
 
   return (
-    <Box sx={{ mb: 2 }}>
+    <Box sx={{ flexShrink: 0 }}>
       <Button variant="outlined" onClick={() => setMonth(tokyoMonth())}>
         月別記録
       </Button>

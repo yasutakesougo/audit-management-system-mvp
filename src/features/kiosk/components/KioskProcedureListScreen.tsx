@@ -687,26 +687,28 @@ export const KioskProcedureListScreen: React.FC = () => {
   return (
     <Box sx={{ p: 4, height: '100%', display: 'flex', flexDirection: 'column' }}>
       {/* ヘッダーセクション */}
-      <Box sx={{ mb: 4, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center' }}>
+      <Box sx={{ mb: 4, display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
           <IconButton
             component={RouterLink}
             to={appendKioskSearchParams('/kiosk/users', location.search)}
-            sx={{ mr: 2, bgcolor: 'action.hover' }}
+            sx={{ mr: 2, mt: 0.5, bgcolor: 'action.hover' }}
             data-testid="kiosk-procedure-list-back"
           >
             <ArrowBackIcon fontSize="large" />
           </IconButton>
-          <Box>
-            <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold' }}>
-              {user.FullName} 様
-            </Typography>
-            <KioskMonthlyRecords
-              userId={deepLinkUserId}
-              userName={user.FullName ?? ''}
-              readRecords={executionRepo.getCompleteRecordsInRange}
-            />
-            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', mt: 0.5 }}>
+          <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
+              <Typography variant="h4" component="h1" sx={{ fontWeight: 'bold' }}>
+                {user.FullName} 様
+              </Typography>
+              <KioskMonthlyRecords
+                userId={deepLinkUserId}
+                userName={user.FullName ?? ''}
+                readRecords={executionRepo.getCompleteRecordsInRange}
+              />
+            </Box>
+            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'baseline', mt: 0.25 }}>
               <Typography variant="subtitle1" color="text.secondary">
                 {selectedDateStr} の支援手順
               </Typography>
@@ -718,8 +720,16 @@ export const KioskProcedureListScreen: React.FC = () => {
         </Box>
 
         {/* 進捗サマリー */}
-        <Box sx={{ minWidth: 200, textAlign: 'right' }}>
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+        <Box sx={{ minWidth: 200, flexShrink: 0, textAlign: 'right', alignSelf: 'center' }}>
+          <Typography
+            variant="body2"
+            color="text.secondary"
+            sx={{
+              mb: hasCanonicalUserId && hasFreshUserResult && !absenceState.isAbsent && !isExecutionStatusUnconfirmed
+                ? 1
+                : 0,
+            }}
+          >
             {!hasCanonicalUserId || !hasFreshUserResult || isExecutionStatusUnconfirmed
               ? '実施状況: 未確認'
               : absenceState.isAbsent
