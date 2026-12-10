@@ -1,9 +1,7 @@
-import {
-    Close as CloseIcon,
-    DeleteOutline as DeleteOutlineIcon,
-    EventAvailable as EventIcon,
-    Save as SaveIcon
-} from '@mui/icons-material';
+import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
+import EventIcon from '@mui/icons-material/EventAvailable';
+import SaveIcon from '@mui/icons-material/Save';
 import {
     Alert,
     Box,

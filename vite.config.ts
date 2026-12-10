@@ -121,6 +121,9 @@ export default defineConfig(({ mode }) => {
     disabled: process.env.CSP_DISABLE === '1',
   });
 
+  const legacyEnabled =
+    env.VITE_ENABLE_LEGACY_BUILD === '1' || process.env.VITE_ENABLE_LEGACY_BUILD === '1';
+
   return {
     define: {
       'process.env.NODE_ENV': JSON.stringify(mode),
@@ -172,12 +175,16 @@ export default defineConfig(({ mode }) => {
           return html.replace('</head>', beacon + '\n</head>');
         },
       },
-      legacy({
-        targets: ['safari >= 12', 'ios >= 12'],
-        additionalLegacyPolyfills: ['regenerator-runtime/runtime'],
-        polyfills: true,
-        modernPolyfills: true,
-      }),
+      ...(legacyEnabled
+        ? [
+            legacy({
+              targets: ['safari >= 12', 'ios >= 12'],
+              additionalLegacyPolyfills: ['regenerator-runtime/runtime'],
+              polyfills: true,
+              modernPolyfills: true,
+            }),
+          ]
+        : []),
     ],
     server: {
       https: httpsConfig, // undefined if certs don't exist (fallback to HTTP)
@@ -248,9 +255,6 @@ export default defineConfig(({ mode }) => {
             if (!id.includes('node_modules')) {
               return undefined;
             }
-            if (normalized.includes('/dayjs/')) {
-              return 'schedule-core';
-            }
             if (
               normalized.includes('/@babel/runtime/')
             ) {
@@ -267,9 +271,6 @@ export default defineConfig(({ mode }) => {
             }
             if (normalized.includes('/firebase/')) {
               return 'firebase';
-            }
-            if (normalized.includes('/@pnp/')) {
-              return 'pnp';
             }
             if (normalized.includes('/@fullcalendar/')) {
               return 'fullcalendar';

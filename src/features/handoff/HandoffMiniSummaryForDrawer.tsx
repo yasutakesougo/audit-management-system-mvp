@@ -10,11 +10,9 @@
  * - Drawerだけで会議前の状況把握完了
  */
 
-import {
-    CheckCircle as CheckCircleIcon,
-    ErrorOutline as ErrorOutlineIcon,
-    Schedule as ScheduleIcon,
-} from '@mui/icons-material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
+import ScheduleIcon from '@mui/icons-material/Schedule';
 import {
     Box,
     Chip,

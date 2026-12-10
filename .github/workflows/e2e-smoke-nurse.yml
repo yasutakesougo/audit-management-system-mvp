@@ -2,6 +2,18 @@ name: e2e-smoke (nurse)
 
 on:
   pull_request:
+    paths:
+      - 'src/features/nurse/**'
+      - 'src/features/users/**'
+      - 'src/app/**'
+      - 'src/components/**'
+      - 'src/lib/**'
+      - 'src/pages/**'
+      - 'tests/e2e/nurse.*.spec.ts'
+      - 'package*.json'
+      - 'playwright*.config.ts'
+      - 'vite.config.ts'
+      - '.github/workflows/e2e-smoke-nurse.yml'
   workflow_dispatch:
 
 concurrency:
