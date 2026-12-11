@@ -421,6 +421,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         }
       }
       auditLog.info('flags', flags);
+      if (hasWindow) {
+        void import('./lib/telemetry/dumpSpTelemetry').catch(() => undefined);
+      }
     });
   } catch (error) {
     finalizeHydrationSpan(completeBootstrap, error);

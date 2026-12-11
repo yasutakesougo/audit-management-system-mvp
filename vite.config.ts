@@ -121,6 +121,9 @@ export default defineConfig(({ mode }) => {
     disabled: process.env.CSP_DISABLE === '1',
   });
 
+  const legacyEnabled =
+    env.VITE_ENABLE_LEGACY_BUILD === '1' || process.env.VITE_ENABLE_LEGACY_BUILD === '1';
+
   return {
     define: {
       'process.env.NODE_ENV': JSON.stringify(mode),
@@ -172,12 +175,16 @@ export default defineConfig(({ mode }) => {
           return html.replace('</head>', beacon + '\n</head>');
         },
       },
-      legacy({
-        targets: ['safari >= 12', 'ios >= 12'],
-        additionalLegacyPolyfills: ['regenerator-runtime/runtime'],
-        polyfills: true,
-        modernPolyfills: true,
-      }),
+      ...(legacyEnabled
+        ? [
+            legacy({
+              targets: ['safari >= 12', 'ios >= 12'],
+              additionalLegacyPolyfills: ['regenerator-runtime/runtime'],
+              polyfills: true,
+              modernPolyfills: true,
+            }),
+          ]
+        : []),
     ],
     server: {
       https: httpsConfig, // undefined if certs don't exist (fallback to HTTP)
@@ -200,10 +207,13 @@ export default defineConfig(({ mode }) => {
           rewrite: (path) => path.replace(/^\/sharepoint-api/, ''),
         },
       },
-      watch: {
-        usePolling: true,
-        interval: 1000,
-      },
+      watch:
+        env.VITE_USE_POLLING === '1'
+          ? {
+              usePolling: true,
+              interval: 1000,
+            }
+          : undefined,
     },
     resolve: {
       dedupe: ['react', 'react-dom', 'react-router', 'react-router-dom', 'react-is'],
@@ -245,9 +255,6 @@ export default defineConfig(({ mode }) => {
             if (!id.includes('node_modules')) {
               return undefined;
             }
-            if (normalized.includes('/dayjs/')) {
-              return 'schedule-core';
-            }
             if (
               normalized.includes('/@babel/runtime/')
             ) {
@@ -265,31 +272,33 @@ export default defineConfig(({ mode }) => {
             if (normalized.includes('/firebase/')) {
               return 'firebase';
             }
-            if (normalized.includes('/@pnp/')) {
-              return 'pnp';
-            }
             if (normalized.includes('/@fullcalendar/')) {
               return 'fullcalendar';
             }
             if (normalized.includes('date-fns')) {
               return 'date-fns';
             }
-            if (normalized.includes('/@mui/x-data-grid')) {
-              return 'datagrid';
-            }
             if (
               normalized.includes('/node_modules/react/') ||
               normalized.includes('/node_modules/react-dom/') ||
               normalized.includes('/node_modules/scheduler/') ||
-              normalized.includes('/react-markdown/') ||
               normalized.includes('/react-router') ||
               normalized.includes('/react-hot-toast/') ||
-              normalized.includes('/react-is/') ||
-              normalized.includes('/remark-') ||
-              normalized.includes('/rehype-') ||
-              normalized.includes('/micromark/')
+              normalized.includes('/react-is/')
             ) {
               return 'react';
+            }
+            if (
+              normalized.includes('/react-markdown/') ||
+              normalized.includes('/remark-') ||
+              normalized.includes('/rehype-') ||
+              normalized.includes('/micromark') ||
+              normalized.includes('/mdast-util-') ||
+              normalized.includes('/hast-util-') ||
+              normalized.includes('/unist-util-') ||
+              normalized.includes('/vfile')
+            ) {
+              return 'vendor-markdown';
             }
             // recharts in its own chunk to break circular mui→react→mui
             if (normalized.includes('recharts')) {

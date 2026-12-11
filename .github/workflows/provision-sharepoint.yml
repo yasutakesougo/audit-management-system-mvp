@@ -32,6 +32,10 @@ on:
         required: false
         default: "provision/schema.xml"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   provision:
     runs-on: ubuntu-latest

@@ -7,8 +7,9 @@ import {
 export interface StaffAttendanceStore {
   attendances: Record<string, StaffAttendance>;
 
-  upsert: (attendance: StaffAttendance) => void;
+  upsert: (attendance: StaffAttendance, options?: { silent?: boolean }) => void;
   remove: (recordDate: RecordDate, staffId: string) => void;
+  subscribe: (listener: () => void) => () => void;
 
   listByDate: (recordDate: RecordDate) => StaffAttendance[];
   get: (recordDate: RecordDate, staffId: string) => StaffAttendance | undefined;
@@ -22,18 +23,43 @@ export interface StaffAttendanceStore {
   listAll: () => StaffAttendance[];
 }
 
+const listeners = new Set<() => void>();
+
+const notifyListeners = (): void => {
+  listeners.forEach((listener) => {
+    try {
+      listener();
+    } catch {
+      // ignore subscriber error
+    }
+  });
+};
+
 // In-memory store for demo mode (shareable state reference)
 const storeState: StaffAttendanceStore = {
   attendances: {},
 
-  upsert(attendance) {
+  upsert(attendance, options) {
     const key = buildAttendanceKey(attendance.recordDate, attendance.staffId);
     this.attendances[key] = attendance;
+    if (!options?.silent) {
+      notifyListeners();
+    }
   },
 
   remove(recordDate, staffId) {
     const key = buildAttendanceKey(recordDate, staffId);
-    delete this.attendances[key];
+    if (key in this.attendances) {
+      delete this.attendances[key];
+      notifyListeners();
+    }
+  },
+
+  subscribe(listener) {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   },
 
   listByDate(recordDate) {

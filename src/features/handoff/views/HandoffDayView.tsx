@@ -15,14 +15,12 @@
 import { useMemo } from 'react';
 import { TESTIDS, tid } from '@/testids';
 import type { HandoffRecord } from '../handoffTypes';
-import {
-  FilterList as FilterListIcon,
-  Nightlight as EveningIcon,
-  Groups as MeetingIcon,
-  Person as PersonIcon,
-  ViewList as ViewListIcon,
-  WbSunny as MorningIcon,
-} from '@mui/icons-material';
+import FilterListIcon from '@mui/icons-material/FilterList';
+import EveningIcon from '@mui/icons-material/Nightlight';
+import MeetingIcon from '@mui/icons-material/Groups';
+import PersonIcon from '@mui/icons-material/Person';
+import ViewListIcon from '@mui/icons-material/ViewList';
+import MorningIcon from '@mui/icons-material/WbSunny';
 import {
   Box,
   Chip,

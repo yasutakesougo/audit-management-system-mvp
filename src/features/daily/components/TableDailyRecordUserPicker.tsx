@@ -1,13 +1,11 @@
 import { TESTIDS } from '@/testids';
 import type { StoreUser } from '@/features/users/store';
-import {
-    ClearAll as ClearAllIcon,
-    ExpandLess as ExpandLessIcon,
-    ExpandMore as ExpandMoreIcon,
-    Group as GroupIcon,
-    PersonAdd as PersonAddIcon,
-    Search as SearchIcon,
-} from '@mui/icons-material';
+import ClearAllIcon from '@mui/icons-material/ClearAll';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import GroupIcon from '@mui/icons-material/Group';
+import PersonAddIcon from '@mui/icons-material/PersonAdd';
+import SearchIcon from '@mui/icons-material/Search';
 import {
     Box,
     Button,

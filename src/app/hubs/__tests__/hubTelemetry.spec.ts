@@ -11,6 +11,10 @@ vi.mock('firebase/firestore', () => ({
   serverTimestamp: () => 'mock-server-timestamp',
 }));
 
+vi.mock('@/infra/firestore/availability', () => ({
+  isFirestoreWriteAvailable: () => firestoreWriteAvailable,
+}));
+
 vi.mock('@/infra/firestore/client', () => ({
   getDb: () => 'mock-db',
   isFirestoreWriteAvailable: () => firestoreWriteAvailable,
@@ -22,7 +26,7 @@ describe('hubTelemetry', () => {
     vi.clearAllMocks();
   });
 
-  it('records hub card click telemetry with hub metadata', () => {
+  it('records hub card click telemetry with hub metadata', async () => {
     const event: HubTelemetryEvent = {
       eventName: HUB_TELEMETRY_EVENTS.CARD_CLICKED,
       hubId: 'planning',
@@ -38,26 +42,28 @@ describe('hubTelemetry', () => {
 
     recordHubTelemetry(event);
 
-    expect(mockCollection).toHaveBeenCalledWith('mock-db', 'telemetry');
-    expect(mockAddDoc).toHaveBeenCalledWith(
-      'mock-collection-ref',
-      expect.objectContaining({
-        type: 'hub_entry_telemetry',
-        event: HUB_TELEMETRY_EVENTS.CARD_CLICKED,
-        eventName: HUB_TELEMETRY_EVENTS.CARD_CLICKED,
-        hubId: 'planning',
-        role: 'viewer',
-        telemetryName: 'hub_planning_view',
-        entryId: 'planning-guide',
-        section: 'primary',
-        position: 1,
-        targetUrl: '/support-plan-guide',
-        ts: 'mock-server-timestamp',
-      }),
-    );
+    await vi.waitFor(() => {
+      expect(mockCollection).toHaveBeenCalledWith('mock-db', 'telemetry');
+      expect(mockAddDoc).toHaveBeenCalledWith(
+        'mock-collection-ref',
+        expect.objectContaining({
+          type: 'hub_entry_telemetry',
+          event: HUB_TELEMETRY_EVENTS.CARD_CLICKED,
+          eventName: HUB_TELEMETRY_EVENTS.CARD_CLICKED,
+          hubId: 'planning',
+          role: 'viewer',
+          telemetryName: 'hub_planning_view',
+          entryId: 'planning-guide',
+          section: 'primary',
+          position: 1,
+          targetUrl: '/support-plan-guide',
+          ts: 'mock-server-timestamp',
+        }),
+      );
+    });
   });
 
-  it('includes clientTs as ISO string', () => {
+  it('includes clientTs as ISO string', async () => {
     recordHubTelemetry({
       eventName: HUB_TELEMETRY_EVENTS.HUB_VIEWED,
       hubId: 'today',
@@ -66,11 +72,14 @@ describe('hubTelemetry', () => {
       visibleEntryCount: 3,
     });
 
+    await vi.waitFor(() => {
+      expect(mockAddDoc).toHaveBeenCalledTimes(1);
+    });
     const payload = mockAddDoc.mock.calls[0][1];
     expect(payload.clientTs).toMatch(/^\d{4}-\d{2}-\d{2}T/);
   });
 
-  it('is no-op when Firestore write is unavailable', () => {
+  it('is no-op when Firestore write is unavailable', async () => {
     firestoreWriteAvailable = false;
 
     recordHubTelemetry({
@@ -83,6 +92,7 @@ describe('hubTelemetry', () => {
       position: 1,
     });
 
+    await Promise.resolve();
     expect(mockCollection).not.toHaveBeenCalled();
     expect(mockAddDoc).not.toHaveBeenCalled();
   });

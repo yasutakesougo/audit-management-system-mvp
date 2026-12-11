@@ -9,6 +9,10 @@ on:
       - '.github/workflows/provision-whatif-pr.yml'
       - 'docs/provisioning.md'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   provision-whatif:
     runs-on: ubuntu-latest

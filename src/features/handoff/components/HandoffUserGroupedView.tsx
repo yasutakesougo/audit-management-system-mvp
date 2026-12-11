@@ -8,12 +8,10 @@
  */
 
 import { motionTokens } from '@/app/theme';
-import {
-    ExpandLess as ExpandLessIcon,
-    ExpandMore as ExpandMoreIcon,
-    FiberManualRecord as FiberManualRecordIcon,
-    Person as PersonIcon,
-} from '@mui/icons-material';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
+import PersonIcon from '@mui/icons-material/Person';
 import {
     Box,
     Card,

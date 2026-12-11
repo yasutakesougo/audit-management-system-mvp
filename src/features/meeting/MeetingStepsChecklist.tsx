@@ -1,8 +1,6 @@
 import { motionTokens } from '@/app/theme';
-import {
-    CheckCircle as CheckCircleIcon,
-    Warning as WarningIcon,
-} from '@mui/icons-material';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import WarningIcon from '@mui/icons-material/Warning';
 import {
     Box,
     Chip,

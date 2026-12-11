@@ -7,6 +7,10 @@ env:
   COVERAGE_URL: ${{ vars.COVERAGE_URL }}
   LIGHTHOUSE_URL: ${{ vars.LIGHTHOUSE_URL }}
   SENTRY_URL: ${{ vars.SENTRY_URL }}
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   links:
     runs-on: ubuntu-latest

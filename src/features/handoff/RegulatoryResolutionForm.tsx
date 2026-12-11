@@ -7,7 +7,8 @@
  * HandoffItem のインラインに表示する想定。
  */
 
-import { CheckCircle as CheckIcon, Edit as EditIcon } from '@mui/icons-material';
+import CheckIcon from '@mui/icons-material/CheckCircle';
+import EditIcon from '@mui/icons-material/Edit';
 import {
   Box,
   Button,
