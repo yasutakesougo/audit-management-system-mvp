@@ -24,6 +24,7 @@ import type { ExecutionRecordRepository, ExecutionRecordUpsertOptions } from '..
 import type { ExecutionRecord } from '../../domain/legacy/executionRecordTypes';
 import { SharePointExecutionRecordRepository } from './SharePointExecutionRecordRepository';
 import type { SpFetchFn } from '@/lib/sp/spLists';
+import { realBusinessDateFromRawTitle } from '@/features/daily/domain/monthlyBusinessDate';
 import {
   normalizeExecutionDate,
   normalizeExecutionUserId,
@@ -170,6 +171,26 @@ function createLocalStorageExecutionAdapter(
     getHistoricalRecords: async () => [], // Historical records not supported in local store
     getRecordsInRange: async (userId: string, from: string, to: string) =>
       store.getRecordsInRange(userId, from, to),
+    getCompleteRecordsInRange: async (userId: string, from: string, to: string, signal?: AbortSignal) => {
+      if (signal?.aborted) throw new DOMException('Range lookup aborted', 'AbortError');
+      const normalizedUserId = normalizeExecutionUserId(userId);
+      const normalizedFrom = normalizeExecutionDate(from);
+      const normalizedTo = normalizeExecutionDate(to);
+      const records = store.getRecordsInRange(userId, from, to).flatMap((record) => {
+        const businessDate = realBusinessDateFromRawTitle(record.id);
+        if (
+          !businessDate
+          || businessDate < normalizedFrom
+          || businessDate > normalizedTo
+          || normalizeExecutionUserId(record.userId) !== normalizedUserId
+        ) {
+          return [];
+        }
+        return [{ ...record, date: businessDate }];
+      });
+      if (signal?.aborted) throw new DOMException('Range lookup aborted', 'AbortError');
+      return records;
+    },
   };
 }
 
@@ -205,6 +226,8 @@ function createSharePointExecutionAdapter(
       repository.getHistoricalRecords(userId, scheduleItemId, limit),
     getRecordsInRange: async (userId: string, from: string, to: string) =>
       repository.getRecordsInRange(userId, from, to),
+    getCompleteRecordsInRange: async (userId: string, from: string, to: string, signal?: AbortSignal) =>
+      repository.getCompleteRecordsInRange(userId, from, to, signal),
   };
 }
 

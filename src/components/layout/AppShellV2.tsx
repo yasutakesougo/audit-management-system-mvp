@@ -12,6 +12,7 @@ type Props = {
   footer?: React.ReactNode;
   children: React.ReactNode;
   mainId?: string;
+  isKioskLayout?: boolean;
 
   /** 外側レイアウトの幅制御（必要なら上書き） */
   activityWidth?: number;
@@ -41,10 +42,12 @@ export function AppShellV2({
   viewportHeight = '100dvh',
   viewportMode = 'fixed',
   mainId = 'app-main-content',
+  isKioskLayout = false,
 }: Props) {
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const isLandscapeTablet = useLandscapeTablet();
+  const fitKioskColumn = isKioskLayout && isLandscapeTablet;
 
   const headerH = header ? (isPhone ? LAYOUT.headerH.xs : LAYOUT.headerH.md) : 0;
   const footerH = isPhone ? LAYOUT.footerH.xs : LAYOUT.footerH.md;
@@ -147,12 +150,14 @@ export function AppShellV2({
             maxWidth: 1200,
             margin: '0 auto',
           }),
+          ...(fitKioskColumn && { width: '100%', maxWidth: '100%', minWidth: 0 }),
         }}
       >
         {/* ✅ メイン内側コンテナ層（ワイドで散らばらせない） */}
         <Box
           sx={{
-            maxWidth: `${contentMaxWidth}px`,
+            maxWidth: fitKioskColumn ? `min(100%, ${contentMaxWidth}px)` : `${contentMaxWidth}px`,
+            ...(fitKioskColumn && { width: '100%', minWidth: 0, boxSizing: 'border-box' }),
             mx: 'auto',
             px: `${contentPaddingX}px`,
             py: `${contentPaddingY}px`,

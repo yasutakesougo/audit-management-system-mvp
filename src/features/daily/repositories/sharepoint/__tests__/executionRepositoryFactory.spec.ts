@@ -164,4 +164,115 @@ describe('executionRepositoryFactory', () => {
     expect(repo.upsertRecord).toEqual(expect.any(Function));
     expect(repo.deleteRecord).toEqual(expect.any(Function));
   });
+
+  it('returns only the requested user from the local complete range', async () => {
+    envState.dataProvider = 'local';
+    const store = {
+      getRecords: vi.fn(() => []),
+      getRecord: vi.fn(() => undefined),
+      upsertRecord: vi.fn(),
+      deleteRecord: vi.fn(),
+      getCompletionRate: vi.fn(() => ({ completed: 0, triggered: 0, rate: 0 })),
+      getRecordsInRange: vi.fn(() => [
+        {
+          id: '2026-12-02-U001-slot-1',
+          date: '2026-12-02',
+          userId: 'U001',
+          scheduleItemId: 'slot-1',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2026-12-02T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+        {
+          id: '2026-12-03-U002-slot-1',
+          date: '2026-12-03',
+          userId: 'U002',
+          scheduleItemId: 'slot-1',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2026-12-03T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+      ]),
+    };
+
+    const repo = getExecutionRepository(store);
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2026-12-01', '2026-12-31')).resolves.toEqual([
+      expect.objectContaining({ userId: 'U001', date: '2026-12-02' }),
+    ]);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2026-12-01', '2026-12-31', controller.signal))
+      .rejects.toMatchObject({ name: 'AbortError' });
+    expect(store.getRecordsInRange).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a prior-month local record saved later and drops dates that are not real', async () => {
+    envState.dataProvider = 'local';
+    const store = {
+      getRecords: vi.fn(() => []),
+      getRecord: vi.fn(() => undefined),
+      upsertRecord: vi.fn(),
+      deleteRecord: vi.fn(),
+      getCompletionRate: vi.fn(() => ({ completed: 0, triggered: 0, rate: 0 })),
+      getRecordsInRange: vi.fn(() => [
+        {
+          id: '2024-02-29-U001-slot-1',
+          date: '2026-12-01',
+          userId: 'U001',
+          scheduleItemId: 'slot-1',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2026-12-01T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+        {
+          id: '2025-02-29-U001-slot-2',
+          date: '2025-02-28',
+          userId: 'U001',
+          scheduleItemId: 'slot-2',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2025-02-28T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+        {
+          id: '2026-11-30-U001-slot-3',
+          date: '2026-12-01',
+          userId: 'U001',
+          scheduleItemId: 'slot-3',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2026-12-01T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+        {
+          id: 'short',
+          date: '2024-02-29',
+          userId: 'U001',
+          scheduleItemId: 'slot-4',
+          status: 'completed' as const,
+          memo: '',
+          recordedAt: '2024-02-29T00:00:00.000Z',
+          recordedBy: '',
+          triggeredBipIds: [],
+        },
+      ]),
+    };
+
+    const repo = getExecutionRepository(store);
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2024-02-01', '2024-02-29')).resolves.toEqual([
+      expect.objectContaining({ id: '2024-02-29-U001-slot-1', date: '2024-02-29' }),
+    ]);
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2026-11-01', '2026-11-30')).resolves.toEqual([
+      expect.objectContaining({ id: '2026-11-30-U001-slot-3', date: '2026-11-30' }),
+    ]);
+    await expect(repo.getCompleteRecordsInRange?.('U001', '2026-12-01', '2026-12-31')).resolves.toEqual([]);
+  });
 });

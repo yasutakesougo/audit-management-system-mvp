@@ -121,6 +121,18 @@ export interface ExecutionRecordRepository {
   getRecordsInRange(userId: string, from: string, to: string): Promise<ExecutionRecord[]>;
 
   /**
+   * Read every page of a user's date range.
+   * Resolves to an empty array only after the range is fully read.
+   * An aborted or unfinished page walk rejects instead of returning a partial month.
+   */
+  getCompleteRecordsInRange?(
+    userId: string,
+    from: string,
+    to: string,
+    signal?: AbortSignal,
+  ): Promise<ExecutionRecord[]>;
+
+  /**
    * Delete an execution record by date × user × scheduleItemId.
    */
   deleteRecord(
