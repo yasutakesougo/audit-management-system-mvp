@@ -1,0 +1,47 @@
+name: GIT-8 isolated Smoke and fast validation
+on:
+  push:
+    branches: ['verify/git8-isolated-smoke-fast-20261216']
+permissions:
+  contents: read
+jobs:
+  isolated-browser:
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.event_name == 'push' && github.ref == 'refs/heads/verify/git8-isolated-smoke-fast-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [smoke, fast]
+    env:
+      PERF_CANDIDATE_SHA: '4643c44a62195f5f48a417a83b69355a3292ab00'
+      VITE_PREFETCH_HUD: '1'
+      PREFETCH_HUD: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '4643c44a62195f5f48a417a83b69355a3292ab00'
+          persist-credentials: false
+      - name: Verify exact candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$PERF_CANDIDATE_SHA"
+          printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$PERF_CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Establish verified loopback-only namespace
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Run existing browser specs and report counts
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          case "$LANE" in smoke|fast) ;; *) exit 64 ;; esac
+          step="$(mktemp)"
+          trap 'rm -f "$step"' EXIT
+          printf 'exec bash scripts/ci/smoke-fast-d1.sh %s\n' "$LANE" > "$step"
+          bash scripts/ci/browser-step-isolated.sh run "$step"
+      - name: Remove isolated namespace
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
