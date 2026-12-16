@@ -1,0 +1,54 @@
+name: GIT-8 isolated Prefetch HUD validation
+on:
+  push:
+    branches: ['verify/git8-prefetch-hud-20261216']
+permissions:
+  contents: read
+jobs:
+  isolated-browser:
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.event_name == 'push' && github.ref == 'refs/heads/verify/git8-prefetch-hud-20261216'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [fast]
+    env:
+      PERF_CANDIDATE_SHA: '0d726d0f85eaf0fd00016bd719a47cf60ba6a299'
+      VITE_PREFETCH_HUD: '1'
+      PREFETCH_HUD: '1'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: '0d726d0f85eaf0fd00016bd719a47cf60ba6a299'
+          persist-credentials: false
+      - name: Verify exact candidate
+        run: |
+          test "$(git rev-parse HEAD)" = "$PERF_CANDIDATE_SHA"
+          printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$PERF_CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Establish verified loopback-only namespace
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Run existing browser specs and report counts
+        env:
+          LANE: ${{ matrix.lane }}
+        run: |
+          test "$LANE" = fast
+          step="$(mktemp)"
+          harness=scripts/ci/smoke-fast-d1.sh
+          trap 'rm -f "$step"' EXIT
+          sed -E '/^  start dev; run_case fast-(hud|users|nurse) /d' "$harness" > "$step"
+          test "$(grep -c '^  start dev; run_case fast-' "$step")" = 1
+          grep -q '^  start dev; run_case fast-prefetch ' "$step"
+          bash -n "$step"
+          invoke="$(mktemp)"
+          trap 'rm -f "$step" "$invoke"' EXIT
+          printf 'exec bash %q fast\n' "$step" > "$invoke"
+          bash scripts/ci/browser-step-isolated.sh run "$invoke"
+      - name: Remove isolated namespace
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
