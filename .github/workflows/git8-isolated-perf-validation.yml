@@ -11,7 +11,6 @@ jobs:
     timeout-minutes: 30
     env:
       PERF_CANDIDATE_SHA: '897bba08f9f78490d36c06ae1d94af0e416aa07c'
-      PERF_EVIDENCE: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}/evidence.json
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -33,17 +32,21 @@ jobs:
       - name: Isolated Perf measurement
         id: isolated_perf
         run: bash scripts/ci/run-perf-isolated.sh
+        env:
+          PERF_EVIDENCE: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}/evidence.json
       - name: Report only sanitized evidence
         if: always() && steps.isolated_perf.outcome != 'skipped'
         shell: bash
         run: |
           test -f "$PERF_EVIDENCE"
           cat "$PERF_EVIDENCE"
+        env:
+          PERF_EVIDENCE: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}/evidence.json
       - name: Upload sanitized evidence only
         if: always() && steps.isolated_perf.outcome != 'skipped'
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: git8-isolated-perf-evidence
-          path: ${{ env.PERF_EVIDENCE }}
+          path: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}/evidence.json
           if-no-files-found: error
           retention-days: 7
