@@ -10,11 +10,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      PERF_CANDIDATE_SHA: '480746d86b1d3fb37d112d84e22854cce635de03'
+      PERF_CANDIDATE_SHA: '0f864f6abf4008a67ccee57787e72d7d98805484'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: '480746d86b1d3fb37d112d84e22854cce635de03'
+          ref: '0f864f6abf4008a67ccee57787e72d7d98805484'
           persist-credentials: false
       - name: Verify pinned candidate and record identifiers
         shell: bash
