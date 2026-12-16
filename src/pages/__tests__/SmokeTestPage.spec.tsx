@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readEnv } from '../../lib/env';
@@ -58,6 +58,13 @@ function expectStopped() {
   expect(fetchStub).not.toHaveBeenCalled();
 }
 
+async function clickDiagnostic(user: ReturnType<typeof userEvent.setup>, button: HTMLElement) {
+  // Drain React updates from the async diagnostics handler before asserting the result.
+  await act(async () => {
+    await user.click(button);
+  });
+}
+
 async function runBoth() {
   const user = userEvent.setup();
   const view = render(<SmokeTestPage />);
@@ -67,7 +74,7 @@ async function runBoth() {
       expect(button).toBeEnabled();
       const tokenStart = acquireTokenSilent.mock.calls.length;
       const fetchStart = fetchStub.mock.calls.length;
-      await user.click(button);
+      await clickDiagnostic(user, button);
       await waitFor(() => {
         expect(acquireTokenSilent).toHaveBeenCalledTimes(tokenStart + 1);
         expect(fetchStub.mock.calls.length).toBeGreaterThan(fetchStart);
@@ -212,7 +219,7 @@ describe('SmokeTestPage SharePoint diagnostics boundary', () => {
     fetchStub.mockRejectedValue(new TypeError('synthetic redirect rejected'));
     const user = userEvent.setup();
     render(<SmokeTestPage />);
-    await user.click(buttons()[index]);
+    await clickDiagnostic(user, buttons()[index]);
     await screen.findAllByText(/synthetic redirect rejected/i);
     expect(fetchStub).toHaveBeenCalled();
     for (const [url, init] of fetchStub.mock.calls) {
@@ -229,7 +236,7 @@ describe('SmokeTestPage SharePoint diagnostics boundary', () => {
     vi.stubEnv('VITE_DEMO', '1');
     // No re-render yet: press the still-enabled button.
     expect(button).toBeEnabled();
-    await user.click(button);
+    await clickDiagnostic(user, button);
     expectStopped();
   });
 });
