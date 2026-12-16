@@ -1,1 +1,0 @@
-export { nurseRoutes } from './NurseRoutes';
