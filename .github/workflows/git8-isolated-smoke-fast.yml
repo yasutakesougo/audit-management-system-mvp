@@ -33,7 +33,7 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Establish verified loopback-only namespace
         run: bash scripts/ci/browser-step-isolated.sh setup
-      - name: Run existing browser specs and report counts
+      - name: Run existing browser specs and report sanitized failure locations
         env:
           LANE: ${{ matrix.lane }}
         run: |
@@ -44,6 +44,14 @@ jobs:
           sed -E '/^  start dev; run_case fast-(hud|users|nurse) /d' "$harness" > "$step"
           test "$(grep -c '^  start dev; run_case fast-' "$step")" = 1
           grep -q '^  start dev; run_case fast-prefetch ' "$step"
+          node --input-type=module - "$step" <<'WRAPPER_NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const file=process.argv[2], code=readFileSync(file,'utf8');
+          const anchor='if(!report||+rc||!passed||failed||flaky)process.exit(1);';
+          if(code.split(anchor).length!==2) throw Error('diagnostic anchor changed');
+          const diagnostics="if(name==='fast-prefetch'){\nconst fixed={'prefetch.navshell.spec.ts':'navshell','prefetch.viewport.spec.ts':'viewport'};\nconst files=Object.keys(fixed);\nconst label=x=>files.find(f=>String(x??'').replaceAll('\\\\','/').split('/').at(-1)===f);\nconst safeLine=n=>Number.isInteger(n)&&n>0&&n<=500?n:null;\nconst walk=s=>[...(s.specs??[]),...(s.suites??[]).flatMap(walk)];\nfor(const spec of (report?.suites??[]).flatMap(walk)){\n const file=label(spec.file);\n if(!file) continue;\n for(const t of spec.tests??[]){\n  if(t.status!=='unexpected') continue;\n  const row=t.results?.find(r=>r.status!=='passed'&&r.status!=='skipped');\n  const e=row?.errors?.[0]??row?.error??{};\n  const m=String(e.message??'').replace(/\\x1b\\[[0-9;]*m/g,'');\n  const category=m.includes('Prefetch HUD or its toggle should render')?'hud-or-toggle-not-visible':\n   row?.status==='timedOut'?'test-timeout':\n   /expect\\(|expect\\.poll|Expected:/.test(m)?'assertion':\n   /TimeoutError|Timeout \\d+ms exceeded/.test(m)?'operation-timeout':\n   /page\\.goto|net::ERR_/.test(m)?'navigation':\n   /browserType\\.launch/.test(m)?'browser-launch':'other';\n  const frames=[...String(e.stack??'').matchAll(/(?:^|[/\\\\( ])(prefetch\\.(?:navshell|viewport)\\.spec\\.ts):(\\d+):\\d+/gm)];\n  const line=(label(e.location?.file)===file?safeLine(e.location?.line):null)\n   ??safeLine(Number(frames.find(f=>f[1]===file)?.[2]));\n  console.log('D1_FAILURE '+JSON.stringify({test:fixed[file],line,category}));\n }\n}\n}";
+          writeFileSync(file,code.replace(anchor,()=>diagnostics+'\n'+anchor));
+          WRAPPER_NODE
           bash -n "$step"
           invoke="$(mktemp)"
           trap 'rm -f "$step" "$invoke"' EXIT
