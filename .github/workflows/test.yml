@@ -202,27 +202,19 @@ jobs:
           path: test-results/a11y-baseline/**/*.json
           if-no-files-found: ignore
       - name: Perf report (LHCI + Web Vitals)
-        if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.perf == 'true')
-        run: node scripts/ci/run-perf-with-diagnostics.mjs
+        id: isolated_perf
+        if: github.ref == 'refs/heads/main' && steps.changes.outputs.perf == 'true'
+        run: bash scripts/ci/run-perf-isolated.sh
         env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_DEMO_MODE: "1"
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: Upload perf summary artifact
-        if: always()
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}/evidence.json
+      - name: Upload isolated Perf evidence
+        if: always() && steps.isolated_perf.outcome != 'skipped'
         uses: actions/upload-artifact@v4
         with:
-          name: perf-summary
-          path: |
-            reports/perf-summary.md
-            reports/perf-summary.json
-            lhci-results.json
-            reports/lhci-diagnostics/
-            .lighthouseci/
-            lhci-artifacts/
+          name: perf-isolated-evidence
+          path: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}/evidence.json
+          if-no-files-found: error
 
       - name: Classify quality job completion
         if: always()
