@@ -14,13 +14,13 @@ jobs:
       matrix:
         lane: [fast]
     env:
-      PERF_CANDIDATE_SHA: '0d726d0f85eaf0fd00016bd719a47cf60ba6a299'
+      PERF_CANDIDATE_SHA: '0e863c7606b98f34e060ada30798554214ff8572'
       VITE_PREFETCH_HUD: '1'
       PREFETCH_HUD: '1'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
-          ref: '0d726d0f85eaf0fd00016bd719a47cf60ba6a299'
+          ref: '0e863c7606b98f34e060ada30798554214ff8572'
           persist-credentials: false
       - name: Verify exact candidate
         run: |
@@ -49,7 +49,7 @@ jobs:
           const file=process.argv[2], code=readFileSync(file,'utf8');
           const anchor='if(!report||+rc||!passed||failed||flaky)process.exit(1);';
           if(code.split(anchor).length!==2) throw Error('diagnostic anchor changed');
-          const diagnostics="if(name==='fast-prefetch'){\nconst fixed={'prefetch.navshell.spec.ts':'navshell','prefetch.viewport.spec.ts':'viewport'};\nconst files=Object.keys(fixed);\nconst label=x=>files.find(f=>String(x??'').replaceAll('\\\\','/').split('/').at(-1)===f);\nconst safeLine=n=>Number.isInteger(n)&&n>0&&n<=500?n:null;\nconst walk=s=>[...(s.specs??[]),...(s.suites??[]).flatMap(walk)];\nfor(const spec of (report?.suites??[]).flatMap(walk)){\n const file=label(spec.file);\n if(!file) continue;\n for(const t of spec.tests??[]){\n  if(t.status!=='unexpected') continue;\n  const row=t.results?.find(r=>r.status!=='passed'&&r.status!=='skipped');\n  const e=row?.errors?.[0]??row?.error??{};\n  const m=String(e.message??'').replace(/\\x1b\\[[0-9;]*m/g,'');\n  const category=m.includes('Prefetch HUD or its toggle should render')?'hud-or-toggle-not-visible':\n   row?.status==='timedOut'?'test-timeout':\n   /expect\\(|expect\\.poll|Expected:/.test(m)?'assertion':\n   /TimeoutError|Timeout \\d+ms exceeded/.test(m)?'operation-timeout':\n   /page\\.goto|net::ERR_/.test(m)?'navigation':\n   /browserType\\.launch/.test(m)?'browser-launch':'other';\n  const frames=[...String(e.stack??'').matchAll(/(?:^|[/\\\\( ])(prefetch\\.(?:navshell|viewport)\\.spec\\.ts):(\\d+):\\d+/gm)];\n  const line=(label(e.location?.file)===file?safeLine(e.location?.line):null)\n   ??safeLine(Number(frames.find(f=>f[1]===file)?.[2]));\n  console.log('D1_FAILURE '+JSON.stringify({test:fixed[file],line,category}));\n }\n}\n}";
+          const diagnostics="if(name==='fast-prefetch'){\nconst fixed={'prefetch.navshell.spec.ts':'navshell','prefetch.viewport.spec.ts':'viewport'};\nconst files=Object.keys(fixed);\nconst label=x=>files.find(f=>String(x??'').replaceAll('\\\\','/').split('/').at(-1)===f);\nconst safeLine=n=>Number.isInteger(n)&&n>0&&n<=500?n:null;\nconst walk=s=>[...(s.specs??[]),...(s.suites??[]).flatMap(walk)];\nfor(const spec of (report?.suites??[]).flatMap(walk)){\n const file=label(spec.file);\n if(!file) continue;\n for(const t of spec.tests??[]){\n  if(t.status!=='unexpected') continue;\n  const row=t.results?.find(r=>r.status!=='passed'&&r.status!=='skipped');\n  const e=row?.errors?.[0]??row?.error??{};\n  const m=String(e.message??'').replace(/\\x1b\\[[0-9;]*m/g,'');\n  const category=m.includes('Prefetch HUD or its toggle should render')?'hud-or-toggle-not-visible':\n   row?.status==='timedOut'?'test-timeout':\n   /expect\\(|expect\\.poll|Expected:/.test(m)?'assertion':\n   /TimeoutError|Timeout \\d+ms exceeded/.test(m)?'operation-timeout':\n   /page\\.goto|net::ERR_/.test(m)?'navigation':\n   /browserType\\.launch/.test(m)?'browser-launch':'other';\n  const frames=[...String(e.stack??'').matchAll(/(?:^|[/\\\\( ])(prefetch\\.(?:navshell|viewport)\\.spec\\.ts):(\\d+):\\d+/gm)];\n  const line=(label(e.location?.file)===file?safeLine(e.location?.line):null)\n   ??safeLine(Number(frames.find(f=>f[1]===file)?.[2]));\n  console.log('D1_FAILURE '+JSON.stringify({test:fixed[file],line,category}));\n }\n}\n}\nif(name==='fast-prefetch'){\n const keys=['online','saveData','lowBandwidth','highLatency','scheduleHover','scheduleViewport','scheduleAny'];\n for(const t of tests) for(const result of t.results??[]) for(const a of result.attachments??[]){\n  if(a.name!=='d1-prefetch-hover-flags'||a.contentType!=='application/json'||typeof a.body!=='string'||a.body.length>2048)continue;\n  let data;try{data=JSON.parse(Buffer.from(a.body,'base64').toString('utf8'));}catch{continue;}\n  if(!data||typeof data!=='object'||!keys.every(k=>data[k]===null||typeof data[k]==='boolean'))continue;\n  console.log('D1_HOVER_FLAGS '+JSON.stringify(Object.fromEntries(keys.map(k=>[k,data[k]]))));\n }\n}";
           writeFileSync(file,code.replace(anchor,()=>diagnostics+'\n'+anchor));
           WRAPPER_NODE
           bash -n "$step"
