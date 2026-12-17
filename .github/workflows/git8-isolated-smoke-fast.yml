@@ -1,62 +1,334 @@
-name: GIT-8 isolated Prefetch HUD validation
-on:
+name: Isolated browser workflow verification
+'on':
   push:
-    branches: ['verify/git8-prefetch-hud-20261216']
+    branches:
+    - verify/git8-prefetch-hud-20261216
 permissions:
   contents: read
 jobs:
-  isolated-browser:
-    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.event_name == 'push' && github.ref == 'refs/heads/verify/git8-prefetch-hud-20261216'
+  deep:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 55
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
+      DEEP_FORCE_SHAREPOINT: ${{ matrix.force_sharepoint }}
+      DEEP_DATA_PROVIDER: ${{ matrix.data_provider }}
+      DEEP_DEMO_MODE: ${{ matrix.demo_mode }}
+      DEEP_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
+      PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
+      PLAYWRIGHT_SKIP_BUILD: '1'
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
     strategy:
       fail-fast: false
       matrix:
-        lane: [fast]
-    env:
-      PERF_CANDIDATE_SHA: '782c253a6c843d88d92a86e52a35b84453b52f79'
-      VITE_PREFETCH_HUD: '1'
-      PREFETCH_HUD: '1'
+        include:
+        - lane: general
+          runtime_mode: demo-memory
+          preview_env: e2e-deep-general
+          timezone: Asia/Tokyo
+          artifact_suffix: general
+          skip_sharepoint: '1'
+          force_sharepoint: '0'
+          demo_mode: '1'
+          data_provider: memory
+          feature_users_sp: '1'
+        - lane: sp-stub
+          runtime_mode: sp-stub
+          preview_env: e2e-deep-sp-stub
+          timezone: Asia/Tokyo
+          artifact_suffix: sp-stub
+          skip_sharepoint: '0'
+          force_sharepoint: '1'
+          demo_mode: '0'
+          data_provider: sharepoint
+          feature_users_sp: '1'
     steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: '782c253a6c843d88d92a86e52a35b84453b52f79'
-          persist-credentials: false
-      - name: Verify exact candidate
-        run: |
-          test "$(git rev-parse HEAD)" = "$PERF_CANDIDATE_SHA"
-          printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$PERF_CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version: 24
-      - run: npm ci
-      - run: npx playwright install --with-deps chromium
-      - name: Establish verified loopback-only namespace
-        run: bash scripts/ci/browser-step-isolated.sh setup
-      - name: Run existing browser specs and report sanitized failure locations
-        env:
-          LANE: ${{ matrix.lane }}
-        run: |
-          test "$LANE" = fast
-          step="$(mktemp)"
-          harness=scripts/ci/smoke-fast-d1.sh
-          trap 'rm -f "$step"' EXIT
-          sed -E '/^  start dev; run_case fast-(hud|users|nurse) /d' "$harness" > "$step"
-          test "$(grep -c '^  start dev; run_case fast-' "$step")" = 1
-          grep -q '^  start dev; run_case fast-prefetch ' "$step"
-          node --input-type=module - "$step" <<'WRAPPER_NODE'
-          import {readFileSync,writeFileSync} from 'node:fs';
-          const file=process.argv[2], code=readFileSync(file,'utf8');
-          const anchor='if(!report||+rc||!passed||failed||flaky)process.exit(1);';
-          if(code.split(anchor).length!==2) throw Error('diagnostic anchor changed');
-          const diagnostics="if(name==='fast-prefetch'){\nconst fixed={'prefetch.navshell.spec.ts':'navshell','prefetch.viewport.spec.ts':'viewport'};\nconst files=Object.keys(fixed);\nconst label=x=>files.find(f=>String(x??'').replaceAll('\\\\','/').split('/').at(-1)===f);\nconst safeLine=n=>Number.isInteger(n)&&n>0&&n<=500?n:null;\nconst walk=s=>[...(s.specs??[]),...(s.suites??[]).flatMap(walk)];\nfor(const spec of (report?.suites??[]).flatMap(walk)){\n const file=label(spec.file);\n if(!file) continue;\n for(const t of spec.tests??[]){\n  if(t.status!=='unexpected') continue;\n  const row=t.results?.find(r=>r.status!=='passed'&&r.status!=='skipped');\n  const e=row?.errors?.[0]??row?.error??{};\n  const m=String(e.message??'').replace(/\\x1b\\[[0-9;]*m/g,'');\n  const category=m.includes('Prefetch HUD or its toggle should render')?'hud-or-toggle-not-visible':\n   row?.status==='timedOut'?'test-timeout':\n   /expect\\(|expect\\.poll|Expected:/.test(m)?'assertion':\n   /TimeoutError|Timeout \\d+ms exceeded/.test(m)?'operation-timeout':\n   /page\\.goto|net::ERR_/.test(m)?'navigation':\n   /browserType\\.launch/.test(m)?'browser-launch':'other';\n  const frames=[...String(e.stack??'').matchAll(/(?:^|[/\\\\( ])(prefetch\\.(?:navshell|viewport)\\.spec\\.ts):(\\d+):\\d+/gm)];\n  const line=(label(e.location?.file)===file?safeLine(e.location?.line):null)\n   ??safeLine(Number(frames.find(f=>f[1]===file)?.[2]));\n  console.log('D1_FAILURE '+JSON.stringify({test:fixed[file],line,category}));\n }\n}\n}\nif(name==='fast-prefetch'){\n const keys=['online','saveData','lowBandwidth','highLatency','scheduleHover','scheduleViewport','scheduleAny'];\n for(const t of tests) for(const result of t.results??[]) for(const a of result.attachments??[]){\n  if(a.name!=='d1-prefetch-hover-flags'||a.contentType!=='application/json'||typeof a.body!=='string'||a.body.length>2048)continue;\n  let data;try{data=JSON.parse(Buffer.from(a.body,'base64').toString('utf8'));}catch{continue;}\n  if(!data||typeof data!=='object'||!keys.every(k=>data[k]===null||typeof data[k]==='boolean'))continue;\n  console.log('D1_HOVER_FLAGS '+JSON.stringify(Object.fromEntries(keys.map(k=>[k,data[k]]))));\n }\n}\nif(name==='fast-prefetch'&&(passed!==3||skipped!==0))process.exit(1);";
-          writeFileSync(file,code.replace(anchor,()=>diagnostics+'\n'+anchor));
-          WRAPPER_NODE
-          bash -n "$step"
-          invoke="$(mktemp)"
-          trap 'rm -f "$step" "$invoke"' EXIT
-          printf 'exec bash %q fast\n' "$step" > "$invoke"
-          bash scripts/ci/browser-step-isolated.sh run "$invoke"
-      - name: Remove isolated namespace
-        if: always()
-        run: bash scripts/ci/browser-step-isolated.sh cleanup
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
+        persist-credentials: false
+    - name: Verify exact candidate
+      run: |-
+        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - run: npm ci
+    - run: npx playwright install --with-deps chromium
+    - name: Establish verified loopback-only namespace
+      id: browser_isolation
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Build application (preview mode)
+      id: build_preview
+      env:
+        NODE_ENV: production
+        VITE_E2E: '1'
+        VITE_E2E_MSAL_MOCK: '1'
+        VITE_SKIP_LOGIN: '1'
+        VITE_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
+        VITE_FORCE_SHAREPOINT: ${{ matrix.force_sharepoint }}
+        VITE_DATA_PROVIDER: ${{ matrix.data_provider }}
+        VITE_DEMO_MODE: ${{ matrix.demo_mode }}
+        VITE_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
+        VITE_SCHEDULES_TZ: ${{ matrix.timezone }}
+        VITE_FEATURE_SCHEDULES: '1'
+        VITE_FEATURE_SCHEDULES_WEEK_V2: '1'
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        npm run build -- --config vite.ci-loopback.config.ts
+        node scripts/ci/browser-runtime-ci.mjs dist dist
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script"
+    - name: Start preview server
+      id: start_preview
+      env:
+        NODE_ENV: production
+        VITE_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
+        VITE_FORCE_SHAREPOINT: ${{ matrix.force_sharepoint }}
+        VITE_DATA_PROVIDER: ${{ matrix.data_provider }}
+        VITE_DEMO_MODE: ${{ matrix.demo_mode }}
+        VITE_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
+        VITE_SCHEDULES_TZ: ${{ matrix.timezone }}
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-preview.log 2>&1 < /dev/null &
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script"
+    - name: Wait for preview server
+      id: wait_preview
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script"
+    - name: Validate lane runtime contract
+      id: validate_lane_runtime
+      env:
+        EXPECT_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
+        EXPECT_FORCE_SHAREPOINT: ${{ matrix.force_sharepoint }}
+        EXPECT_DEMO_MODE: ${{ matrix.demo_mode }}
+        EXPECT_DATA_PROVIDER: ${{ matrix.data_provider }}
+        EXPECT_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        runtime_file="$(mktemp)"
+        curl -fsS http://127.0.0.1:5173/env.runtime.json > "$runtime_file"
+        node - <<'NODE' "$runtime_file"
+        const fs = require('fs');
+        const runtime = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'));
+        const expected = {
+          VITE_SKIP_SHAREPOINT: process.env.EXPECT_SKIP_SHAREPOINT,
+          VITE_FORCE_SHAREPOINT: process.env.EXPECT_FORCE_SHAREPOINT,
+          VITE_DEMO_MODE: process.env.EXPECT_DEMO_MODE,
+          VITE_DATA_PROVIDER: process.env.EXPECT_DATA_PROVIDER,
+          VITE_FEATURE_USERS_SP: process.env.EXPECT_FEATURE_USERS_SP,
+        };
+        const mismatches = Object.entries(expected).filter(
+          ([key, value]) => String(runtime[key] ?? '') !== String(value),
+        );
+        if (mismatches.length > 0) {
+          console.error('Runtime environment contract mismatch');
+          for (const [key, value] of mismatches) {
+            console.error(`${key}: expected=${value} actual=${runtime[key]}`);
+          }
+          process.exit(1);
+        }
+        NODE
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script"
+    - name: Resolve complete lane spec coverage
+      id: resolve_lane_specs
+      env:
+        DEEP_LANE: ${{ matrix.lane }}
+      run: |
+        mkdir -p reports
+        node scripts/ci/resolve-deep-e2e-lane.mjs \
+          --lane "$DEEP_LANE" \
+          --format lines \
+          --output "reports/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json" \
+          > lane-specs.txt
+        test -s lane-specs.txt
+        echo "Resolved $(wc -l < lane-specs.txt | tr -d ' ') specs for lane=${DEEP_LANE}"
+    - name: Capture bootstrap diagnostics
+      id: bootstrap_diagnostics
+      if: steps.browser_isolation.outcome == 'success' && steps.validate_lane_runtime.outcome == 'success'
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        umask 077
+        mkdir -p "$BOOTSTRAP_DIAG_DIR"
+        node scripts/ci/collect-e2e-bootstrap-diagnostics.mjs > "$BOOTSTRAP_DIAG_DIR/collector.log" 2>&1 || true
+        node scripts/ci/redact-deep-bootstrap.mjs "$BOOTSTRAP_DIAG_DIR" reports/e2e-bootstrap
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script"
+      env:
+        BOOTSTRAP_DIAG_URL: http://127.0.0.1:5173/schedules/week?tab=week
+        BOOTSTRAP_DIAG_DIR: reports/e2e-bootstrap-private
+      continue-on-error: true
+    - name: Run deep E2E tests (non-smoke)
+      id: deep_tests
+      shell: bash
+      env:
+        DEEP_TEST_PATTERN: ''
+        TZ: ${{ matrix.timezone }}
+        PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+        PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+        PLAYWRIGHT_SKIP_BUILD: '1'
+        PLAYWRIGHT_JUNIT_OUTPUT: test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml
+        PW_USE_PREVIEW: '1'
+        VITE_E2E: '1'
+        VITE_E2E_MSAL_MOCK: '1'
+        VITE_SKIP_LOGIN: '1'
+        VITE_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
+        VITE_FORCE_SHAREPOINT: ${{ matrix.force_sharepoint }}
+        VITE_DATA_PROVIDER: ${{ matrix.data_provider }}
+        VITE_DEMO_MODE: ${{ matrix.demo_mode }}
+        VITE_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
+        VITE_SCHEDULES_TZ: ${{ matrix.timezone }}
+        VITE_FEATURE_SCHEDULES: '1'
+        VITE_FEATURE_SCHEDULES_WEEK_V2: '1'
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        mapfile -t TEST_PATTERNS < lane-specs.txt
+        if [ -n "$DEEP_TEST_PATTERN" ]; then
+          [[ "$DEEP_TEST_PATTERN" != -* ]]
+          TEST_PATTERNS=("$DEEP_TEST_PATTERN")
+          echo "Custom dispatch pattern overrides lane ownership for execution only."
+        fi
+
+        if [ "${#TEST_PATTERNS[@]}" -eq 0 ]; then
+          echo "No test pattern for lane=${{ matrix.lane }}"
+          exit 1
+        fi
+
+        echo "Running lane=${{ matrix.lane }} with ${#TEST_PATTERNS[@]} spec pattern(s)"
+        npx playwright test "${TEST_PATTERNS[@]}" \
+          --config=playwright.config.ts \
+          --project=chromium \
+          --grep-invert "smoke|@live-sp" \
+          --retries=2
+        ISOLATED_STEP
+        raw="$(mktemp)"
+        trap 'rm -f "$script" "$raw"' EXIT
+        rc=0
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$raw" 2>&1 || rc=$?
+        node --input-type=module <<'DIAG'
+        import { readFileSync } from 'node:fs';
+        try {
+          const stats=JSON.parse(readFileSync('test-results/results.json','utf8')).stats;
+          const counts={};
+          for (const key of ['expected','unexpected','flaky','skipped']) {
+            if (!Number.isSafeInteger(stats[key]) || stats[key]<0) throw Error('bad count');
+            counts[key]=stats[key];
+          }
+          console.log('DEEP_RESULT '+JSON.stringify(counts));
+        } catch { console.log('DEEP_RESULT_UNAVAILABLE'); }
+        DIAG
+        exit "$rc"
+    - name: Remove isolated namespace
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
+  csp:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
+        persist-credentials: false
+    - name: Verify exact candidate
+      run: |-
+        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - run: npm ci
+    - run: npx playwright install --with-deps chromium
+    - name: Verify browser network isolation
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Run original CSP gate inside loopback-only namespace
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/csp-browser-test.sh
+    - name: Clean up browser network isolation
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
+  kiosk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CI: true
+      VITE_E2E: '1'
+      VITE_E2E_MSAL_MOCK: '1'
+      VITE_SKIP_LOGIN: '1'
+      VITE_SKIP_SHAREPOINT: '1'
+      VITE_FORCE_DEMO: '0'
+      VITE_DEMO_MODE: '1'
+      VITE_MSAL_CLIENT_ID: e2e-mock-client-id-12345678
+      VITE_MSAL_TENANT_ID: common
+      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
+        persist-credentials: false
+    - name: Verify exact candidate
+      run: |-
+        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - run: npm ci
+    - run: npx playwright install --with-deps chromium
+    - name: Verify browser network isolation
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Run Kiosk E2E tests in loopback-only namespace
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/kiosk-browser-test.sh
+    - name: Clean up browser network isolation
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
+  nurse:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    env:
+      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
+      NURSE_REQUIRE_EXECUTED: '1'
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
+        persist-credentials: false
+    - name: Verify exact candidate
+      run: |-
+        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - run: npm ci
+    - run: npx playwright install --with-deps chromium
+    - name: Verify isolated nurse browser network
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Run nurse smokes
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/nurse-smoke-isolated.sh
+    - name: Clean up isolated nurse browser network
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
