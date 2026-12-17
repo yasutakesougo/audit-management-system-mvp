@@ -11,14 +11,40 @@ type Span = {
 
 export const prefetchFixturePath = '/tests/e2e/fixtures/prefetch-legacy-links.html';
 
+type TestWindow = Window & { __PW_PREFETCH_EVENTS__?: Span[] };
+
 export const prefetchSpans = (page: Page) => page.evaluate(() =>
-  (window as typeof window & { __PREFETCH_HUD__?: { spans?: Span[] } }).__PREFETCH_HUD__?.spans ?? [],
+  (window as unknown as TestWindow).__PW_PREFETCH_EVENTS__ ?? [],
 );
 
 export async function setPrefetchOnline(page: Page, value: boolean) {
-  // Signal only. The browser remains inside the same loopback-only namespace.
   await page.addInitScript((online) => {
+    // Pin only the browser API's reported signals, not the network route.
     Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => online });
+    Object.defineProperty(navigator, 'connection', {
+      configurable: true, get: () => ({ downlink: 8, rtt: 80, saveData: false, effectiveType: '4g' }),
+    });
+
+    // The application publishes a new latest snapshot, keyed by route. Observe
+    // published entries before a different intent can overwrite the previous one.
+    const events: Span[] = [];
+    const seen = new WeakSet<Span>();
+    let current: Span[] | undefined;
+    const hud = {};
+    Object.defineProperty(hud, 'spans', {
+      enumerable: true,
+      get: () => current,
+      set: (entries: Span[]) => {
+        current = entries;
+        for (const span of entries) {
+          if (seen.has(span)) continue;
+          seen.add(span);
+          events.push({ ...span, meta: span.meta && { ...span.meta } });
+        }
+      },
+    });
+    Object.defineProperty(window, '__PREFETCH_HUD__', { configurable: true, value: hud });
+    (window as unknown as TestWindow).__PW_PREFETCH_EVENTS__ = events;
   }, value);
 }
 

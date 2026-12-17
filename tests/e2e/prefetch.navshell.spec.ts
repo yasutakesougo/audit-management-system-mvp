@@ -30,7 +30,10 @@ test('real navigation and the retired bindings exercise hover bundles and keyboa
   // No product routes are re-wired. The same live component and real registry
   // cover the old dashboard/template bundle combinations and audit keyboard preload.
   await page.goto(prefetchFixturePath);
-  await page.getByTestId('fixture-dashboard').hover();
+  const fixtureDashboard = page.getByTestId('fixture-dashboard');
+  await expect(fixtureDashboard).toBeVisible();
+  await page.mouse.move(0, 0);
+  await fixtureDashboard.hover();
   for (const key of ['route:dashboard', 'mui:data', 'mui:feedback']) {
     await expectIntent(page, key, 'hover', '運営状況');
   }

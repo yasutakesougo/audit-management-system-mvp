@@ -4,6 +4,30 @@ import { pathToFileURL } from 'node:url';
 
 const expected = new Map([['prefetch.navshell.spec.ts', 2], ['prefetch.viewport.spec.ts', 1]]);
 
+const identities = [
+  ['shell', 'prefetch.navshell.spec.ts', 'real navigation and the retired bindings exercise hover bundles and keyboard intent'],
+  ['offline', 'prefetch.navshell.spec.ts', 'offline signal records no successful prefetch for the same configured link'],
+  ['viewport', 'prefetch.viewport.spec.ts', 'viewport fires once for real schedules navigation and for the retired template binding'],
+];
+const states = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
+
+export function summarizePrefetchCases(report) {
+  const matches = new Map(identities.map(([id]) => [id, []]));
+  function walk(node) {
+    for (const spec of node?.specs ?? []) {
+      const path = typeof spec?.file === 'string' ? basename(spec.file) : null;
+      const key = identities.find(([, file, title]) => file === path && title === spec?.title)?.[0];
+      if (key) matches.get(key).push(...(spec.tests ?? []));
+    }
+    for (const suite of node?.suites ?? []) walk(suite);
+  }
+  walk(report);
+  return Object.fromEntries([...matches].map(([id, tests]) => {
+    const status = tests[0]?.results?.at(-1)?.status;
+    return [id, tests.length === 1 && states.has(status) ? status : 'unknown'];
+  }));
+}
+
 export function validatePrefetchResults(value, exit) {
   const files = new Map();
   function visit(suite) {
@@ -28,12 +52,16 @@ export function validatePrefetchResults(value, exit) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let result;
+  let cases;
   try {
-    result = validatePrefetchResults(JSON.parse(readFileSync(process.argv[2], 'utf8')), Number(process.argv[3]));
+    const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+    result = validatePrefetchResults(report, Number(process.argv[3]));
+    cases = summarizePrefetchCases(report);
   } catch {
     console.log('FAST_PREFETCH_REPORT_INVALID');
     process.exit(1);
   }
   console.log('FAST_PREFETCH ' + JSON.stringify(result));
+  console.log('FAST_PREFETCH_CASES ' + JSON.stringify(cases));
   if (!result.pass) process.exit(1);
 }
