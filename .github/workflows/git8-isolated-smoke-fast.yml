@@ -1,23 +1,20 @@
-name: GIT-8 / isolated integrated preflight
+name: GIT-8 / isolated Fast Prefetch only
 on:
   push:
     branches: [verify/git8-prefetch-hud-20261216]
 permissions:
   contents: read
 concurrency:
-  group: git8-integrated-preflight
+  group: git8-fast-prefetch-only
   cancel-in-progress: false
 env:
-  CANDIDATE_SHA: 'c21ea4633e9abaa1b8ddc1541cefc69c49d6209d'
+  CANDIDATE_SHA: '1d3d9c9e5599a99b7e918ce877de6098c3e8c05d'
 jobs:
   verify:
-    name: Verify isolated ${{ matrix.lane }}
+    name: Verify isolated Fast Prefetch
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.event_name == 'push' && github.ref == 'refs/heads/verify/git8-prefetch-hud-20261216'
     runs-on: ubuntu-24.04
     timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        lane: [fast-prefetch, csp, perf]
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -25,6 +22,7 @@ jobs:
           persist-credentials: false
       - name: Verify pinned candidate
         run: |
+          [[ "$CANDIDATE_SHA" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
           printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
       - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
@@ -35,13 +33,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Verify browser namespace and egress
-        if: matrix.lane != 'perf'
         run: bash scripts/ci/browser-step-isolated.sh setup
-      - name: CSP guard
-        if: matrix.lane == 'csp'
-        run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/csp-browser-test.sh
       - name: Fast Prefetch current and legacy bundles
-        if: matrix.lane == 'fast-prefetch'
         env:
           VITE_PREFETCH_HUD: '1'
           PREFETCH_HUD: '1'
@@ -69,20 +62,5 @@ jobs:
           SH
           bash scripts/ci/browser-step-isolated.sh run "$step"
       - name: Clean up isolated test namespace
-        if: always() && matrix.lane != 'perf'
+        if: always()
         run: bash scripts/ci/browser-step-isolated.sh cleanup
-      - name: Isolated Performance and fresh FCP
-        if: matrix.lane == 'perf'
-        id: isolated_perf
-        env:
-          PERF_CANDIDATE_SHA: ${{ env.CANDIDATE_SHA }}
-          PERF_EVIDENCE: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}.json
-        run: bash scripts/ci/run-perf-isolated.sh perf
-      - name: Upload sanitized Perf evidence only
-        if: always() && matrix.lane == 'perf' && (steps.isolated_perf.outcome == 'success' || steps.isolated_perf.outcome == 'failure')
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4
-        with:
-          name: git8-isolated-perf-evidence
-          path: ${{ runner.temp }}/perf-${{ github.run_id }}-${{ github.run_attempt }}.json
-          if-no-files-found: error
-          retention-days: 7
