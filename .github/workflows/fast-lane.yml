@@ -15,6 +15,8 @@ jobs:
   fast:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    permissions:
+      contents: read
 
     env:
       CI: true
@@ -32,6 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+          persist-credentials: false
       - name: Configure manual offline runtime
         if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.number == 2593 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'hotfix/kiosk-procedure-early-display' && github.event.pull_request.base.ref == 'main')
         shell: bash
@@ -104,87 +107,130 @@ jobs:
       - name: Hydration unit budget suite
         run: npm run test:hydration -- --reporter=dot
 
+      - name: Verify isolated browser network
+        id: safe_0
+        run: bash scripts/ci/browser-step-isolated.sh setup
+
       - name: Build for E2E
-        run: npm run build
+        id: safe_1
+        shell: bash scripts/ci/browser-private-step.sh {0}
+        run: |
+          npm run build -- --config vite.ci-loopback.config.ts
+          node scripts/ci/browser-runtime-ci.mjs dist dist
 
       - name: Dev server + Prefetch E2E
-        shell: bash
+        id: safe_2
+        shell: bash scripts/ci/browser-private-step.sh {0}
         run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+          setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
           DEV_PID=$!
-          npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
-          if [ "${EXIT_CODE:-0}" -ne 0 ]; then
-            kill "${DEV_PID}" 2>/dev/null || true
-            exit "${EXIT_CODE}"
-          fi
-          npm run test:e2e:prefetch -- --reporter=line
-          TEST_EXIT=$?
-          pkill -f "npm run dev" || true
-          exit $TEST_EXIT
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+          if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+          output="$(mktemp -d)"
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true; rm -rf -- "$output"' EXIT
+          rc=0
+          npm run -s test:e2e:prefetch -- --project=chromium --reporter=json --output="$output/results" >"$output/report.json" 2>"$output/process.log" || rc=$?
+          node scripts/ci/check-prefetch-results.mjs "$output/report.json" "$rc"
 
       - name: HUD thresholds E2E
-        shell: bash
+        id: safe_3
+        shell: bash scripts/ci/browser-private-step.sh {0}
         run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+          setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
           DEV_PID=$!
-          npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
-          if [ "${EXIT_CODE:-0}" -ne 0 ]; then
-            kill "${DEV_PID}" 2>/dev/null || true
-            exit "${EXIT_CODE}"
-          fi
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+          if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
           npx playwright test tests/e2e/hud.thresholds.spec.ts --reporter=line
-          TEST_EXIT=$?
-          pkill -f "npm run dev" || true
-          exit $TEST_EXIT
 
       - name: Users detail flow E2E
-        shell: bash
+        id: safe_4
+        shell: bash scripts/ci/browser-private-step.sh {0}
         run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+          setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
           DEV_PID=$!
-          npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
-          if [ "${EXIT_CODE:-0}" -ne 0 ]; then
-            kill "${DEV_PID}" 2>/dev/null || true
-            exit "${EXIT_CODE}"
-          fi
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+          if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
           npm run test:e2e:users -- --reporter=line
-          TEST_EXIT=$?
-          pkill -f "npm run dev" || true
-          exit $TEST_EXIT
 
       - name: E2E (nurse BP sync)
-        shell: bash
+        id: safe_5
+        shell: bash scripts/ci/browser-private-step.sh {0}
         run: |
-          npm run dev -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+          setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
           DEV_PID=$!
-          npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
-          if [ "${EXIT_CODE:-0}" -ne 0 ]; then
-            kill "${DEV_PID}" 2>/dev/null || true
-            exit "${EXIT_CODE}"
-          fi
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+          if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
           VITE_FEATURE_NURSE=1 VITE_SKIP_LOGIN=1 npx playwright test tests/e2e/nurse.bp.sync.spec.ts --reporter=line
-          TEST_EXIT=$?
-          pkill -f "npm run dev" || true
-          exit $TEST_EXIT
 
       - name: Build + bundle guards
+        id: safe_6
+        shell: bash scripts/ci/browser-private-step.sh {0}
         run: npm run build:ci
 
       - name: E2E smoke • home tiles
+        id: safe_7
+        shell: bash scripts/ci/browser-private-step.sh {0}
         if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' || (github.event_name == 'pull_request' && contains(join(github.event.pull_request.labels.*.name, ','), 'run-e2e')) }}
-        run: npm run e2e:home-tiles -- --reporter=junit,line --output=test-results/home-tiles --retries=1
+        run: |
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-fast-preview.log 2>&1 &
+          DEV_PID=$!
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+          npm run e2e:home-tiles -- --reporter=junit,line --output=test-results/home-tiles --retries=1
 
       - name: E2E smoke • dashboard tabs
+        id: safe_8
+        shell: bash scripts/ci/browser-private-step.sh {0}
         if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' || (github.event_name == 'pull_request' && contains(join(github.event.pull_request.labels.*.name, ','), 'run-e2e')) }}
-        run: npm run e2e:dashboard-smoke -- --reporter=junit,line --output=test-results/dashboard --retries=1
+        run: |
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-fast-preview.log 2>&1 &
+          DEV_PID=$!
+          trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+          npm run e2e:dashboard-smoke -- --reporter=junit,line --output=test-results/dashboard --retries=1
 
-      - name: Upload Playwright artifacts
+      - name: Clean isolated browser network
         if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+
+      - name: Write sanitized Fast evidence
+        if: always()
+        continue-on-error: true
+        env:
+          FAST_0: ${{ steps.safe_0.outcome }}
+          FAST_1: ${{ steps.safe_1.outcome }}
+          FAST_2: ${{ steps.safe_2.outcome }}
+          FAST_3: ${{ steps.safe_3.outcome }}
+          FAST_4: ${{ steps.safe_4.outcome }}
+          FAST_5: ${{ steps.safe_5.outcome }}
+          FAST_6: ${{ steps.safe_6.outcome }}
+          FAST_7: ${{ steps.safe_7.outcome }}
+          FAST_8: ${{ steps.safe_8.outcome }}
+        run: node scripts/ci/safe-browser-evidence.mjs fast
+      - name: Upload sanitized Fast evidence
+        if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-artifacts
-          path: |
-            test-results/**
-            playwright-report/**
-            dist/**
+          name: fast-evidence-${{ github.run_id }}
+          path: ${{ runner.temp }}/fast-evidence.json
           if-no-files-found: ignore
+          retention-days: 7

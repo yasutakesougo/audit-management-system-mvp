@@ -20,7 +20,7 @@ test.describe('Diagnostics Health — read only', () => {
   });
 
   test('page load keeps writes and report saving disabled', async ({ page }) => {
-    await page.goto('/diagnostics/health');
+    await page.goto('/admin/status');
     await expect(page.getByTestId('diagnostics-readonly-notice')).toBeVisible();
     await expect(page.getByTestId('diagnostics-run')).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByTestId('diagnostics-save')).toBeDisabled();
@@ -28,7 +28,7 @@ test.describe('Diagnostics Health — read only', () => {
   });
 
   test('manual rerun cannot enable or execute SharePoint writes', async ({ page }) => {
-    await page.goto('/diagnostics/health');
+    await page.goto('/admin/status');
     const run = page.getByTestId('diagnostics-run');
     await expect(run).toBeEnabled({ timeout: 60_000 });
     await run.click();

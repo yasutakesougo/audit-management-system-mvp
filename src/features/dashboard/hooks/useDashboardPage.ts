@@ -15,6 +15,9 @@ import { generateMockActivityRecords } from '@/features/dashboard/mocks/mockData
 import { useDashboardSummary } from '@/features/dashboard/useDashboardSummary';
 import { useDashboardViewModel, type DashboardViewModel } from '@/features/dashboard/useDashboardViewModel';
 import { useAttendanceCounts } from '@/features/staff/attendance/useAttendanceCounts';
+import { useSchedulesToday } from '@/features/schedules/hooks/useSchedulesToday';
+import { classifyErrorWithHint, toSafeError } from '@/lib/errors';
+import { isSchedulesSpEnabled } from '@/lib/env';
 import { useStaffStore } from '@/features/staff/store';
 import { useUsers } from '@/features/users/useUsers';
 import { toLocalDateISO } from '@/utils/getNow';
@@ -49,6 +52,12 @@ export function useDashboardPage(audience: DashboardAudience = 'staff'): UseDash
   // ── Sub-hooks: Handoff (自己完結) ──
   const handoff = useDashboardHandoff();
 
+  // ── SharePoint lane ──
+  const spEnabled = isSchedulesSpEnabled();
+  const schedules = useSchedulesToday(5, spEnabled);
+  const scheduleError = schedules.error ? toSafeError(schedules.error) : null;
+  const classification = scheduleError ? classifyErrorWithHint(scheduleError) : null;
+
   // ── Summary ──
   const summary = useDashboardSummary({
     users,
@@ -58,6 +67,15 @@ export function useDashboardPage(audience: DashboardAudience = 'staff'): UseDash
     staff,
     attendanceCounts,
     generateMockActivityRecords,
+    spEnabled,
+    spSyncStatus: {
+      loading: spEnabled && schedules.loading,
+      itemCount: schedules.data.length,
+      source: schedules.source === 'sharepoint' ? 'sp' : 'demo',
+      error: classification ? { message: 'SharePoint の予定を取得できませんでした。' } : null,
+      errorKind: classification?.kind,
+      hint: classification?.hint,
+    },
   });
 
   // ── Sub-hooks: UI State ──

@@ -100,9 +100,10 @@ const mockGenerateMockActivityRecords = (users: IUserMaster[], _today: string): 
 // Contract Tests
 // ============================================================================
 
-import { useDashboardSummary, type HubSyncStatus as DashboardSyncStatus } from '../useDashboardSummary';
+import { useDashboardSummary } from '../useDashboardSummary';
+import type { HubSyncStatus as DashboardSyncStatus } from '../types/hub';
 
-const mockSpSyncStatus: DashboardSyncStatus = { spLane: 'Active' };
+const mockSpSyncStatus: DashboardSyncStatus = { loading: false, error: null, itemCount: 2, source: 'sp' };
 
 describe('useDashboardSummary', () => {
   describe('API Contract', () => {
@@ -387,6 +388,42 @@ describe('useDashboardSummary', () => {
       expect(result.current).toHaveProperty('activityRecords');
       expect(result.current).toHaveProperty('attendanceSummary');
       expect(result.current).toHaveProperty('stats');
+    });
+  });
+});
+
+describe('dashboard SharePoint lane contract', () => {
+  const args = {
+    users: [], staff: [], visits: {}, today: '2026-02-23', currentMonth: '2026-02',
+    attendanceCounts: createMinimalAttendanceCounts(), generateMockActivityRecords: () => [],
+  };
+
+  it('keeps a typed, titled lane with no sync input', () => {
+    const { result } = renderHook(() => useDashboardSummary(args));
+    expect(result.current.monitoringHub.spLane).toMatchObject({
+      title: 'SharePoint 外部連携', state: 'disabled', source: 'demo',
+    });
+  });
+
+  it('reports an enabled lane with successfully retrieved items as active', () => {
+    const { result } = renderHook(() => useDashboardSummary({
+      ...args, spEnabled: true, spSyncStatus: mockSpSyncStatus,
+    }));
+    expect(result.current.monitoringHub.spLane).toMatchObject({
+      title: 'SharePoint 外部連携', state: 'active', source: 'sp', itemCount: 2,
+    });
+  });
+
+  it('propagates the actual sync source and network status', () => {
+    const { result } = renderHook(() => useDashboardSummary({
+      ...args, spEnabled: true, spSyncStatus: {
+        loading: false, error: { message: 'Network Error: Offline' },
+        itemCount: 0, source: 'sp', errorKind: 'network', canRetry: false,
+      },
+    }));
+    expect(result.current.monitoringHub.spLane).toMatchObject({
+      title: 'SharePoint 外部連携', state: 'error', source: 'sp',
+      canRetry: false, details: { errorKind: 'network' },
     });
   });
 });

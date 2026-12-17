@@ -15,6 +15,10 @@ import type { AttendanceVisitSnapshot } from '@/features/dashboard/selectors/use
 import { calculateUsageFromDailyRecords } from '@/features/users/userMasterDashboardUtils';
 import { startFeatureSpan, estimatePayloadSize, HYDRATION_FEATURES } from '@/hydration/features';
 import { calculateStaffAvailability } from './staffAvailability';
+import { buildHubLaneModel } from './selectors/useMonitoringHub';
+import type { HubSyncStatus } from './types/hub';
+
+export type { HubSyncStatus } from './types/hub';
 import type { StaffAssignment } from './staffAvailability';
 
 export interface ScheduleSummaryItem {
@@ -23,10 +27,6 @@ export interface ScheduleSummaryItem {
   title: string;
   location?: string;
   owner?: string;
-}
-
-export interface HubSyncStatus {
-  spLane: string | null;
 }
 
 /**
@@ -41,6 +41,7 @@ export function useDashboardSummary(args: {
   generateMockActivityRecords: (users: IUserMaster[], date: string) => PersonDaily[];
   attendanceCounts: AttendanceCounts;
   spSyncStatus?: HubSyncStatus;
+  spEnabled?: boolean;
 }) {
   const {
     users,
@@ -51,6 +52,7 @@ export function useDashboardSummary(args: {
     generateMockActivityRecords,
     attendanceCounts,
     spSyncStatus,
+    spEnabled = false,
   } = args;
 
   // Normalize inputs: prevent Object.values(undefined) crash during initial render
@@ -258,8 +260,10 @@ export function useDashboardSummary(args: {
   }, [staff, scheduleLanesToday.staffLane]);
 
   const monitoringHub = useMemo(() => ({
-    spLane: spSyncStatus?.spLane ?? 'N/A',
-  }), [spSyncStatus]);
+    spLane: buildHubLaneModel('SharePoint 外部連携', spEnabled, spSyncStatus ?? {
+      loading: false, error: null, itemCount: 0, source: 'demo',
+    }),
+  }), [spEnabled, spSyncStatus]);
 
   return useMemo(
     () => ({

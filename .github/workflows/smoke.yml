@@ -86,7 +86,6 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      issues: write
     needs: [lint, typecheck]
     if: |
       always() &&
@@ -113,18 +112,9 @@ jobs:
             TZ=Asia/Tokyo npm run test:ci 2>&1 | tee /tmp/vitest-smoke.log
           fi
           node scripts/ci/check-act-warnings.mjs /tmp/vitest-smoke.log --json --json-output /tmp/act-warnings-smoke.json
-      - name: Create/Update act warning regression issue
+      - name: Summarize act warning check
         if: ${{ failure() }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          node scripts/ci/create-act-warning-issue.mjs \
-            --summary /tmp/act-warnings-smoke.json \
-            --repo "${{ github.repository }}" \
-            --workflow "${{ github.workflow }}" \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --branch "${{ github.ref_name }}" \
-            --sha "${{ github.sha }}"
+        run: node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-smoke.json
       - name: Upload test coverage on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -155,13 +145,12 @@ jobs:
 
   e2e-smoke:
     name: E2E Smoke (Chromium)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     needs: [vitest, nav-integrity]
     if: always() && needs.vitest.result == 'success' && needs.nav-integrity.result == 'success'
     permissions:
       contents: read
-      checks: write
     env:
       # ✅ Force hermetic E2E (no SharePoint calls)
       E2E_SAVE_MODE: mock
@@ -171,6 +160,8 @@ jobs:
       VITE_SCHEDULES_TZ: Asia/Tokyo
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Print E2E env
         run: |
@@ -217,7 +208,11 @@ jobs:
         timeout-minutes: 8
         run: npx playwright install-deps chromium
 
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+
       - name: Build (preview server)
+        shell: bash scripts/ci/browser-private-step.sh {0}
         env:
           NODE_ENV: production
           VITE_E2E: '1'
@@ -226,23 +221,31 @@ jobs:
           VITE_SKIP_LOGIN: '1'
           VITE_SKIP_SHAREPOINT: '1'
           VITE_DEMO_MODE: '1'
-        run: npm run build --if-present
+        run: |
+          npm run build -- --config vite.ci-loopback.config.ts
+          node scripts/ci/browser-runtime-ci.mjs dist dist
       - name: Start preview server
-        run: npm run preview -- --host 127.0.0.1 --port 5173 --strictPort &
+        shell: bash scripts/ci/browser-private-step.sh {0}
+        run: |
+          nohup npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-smoke-preview.log 2>&1 </dev/null &
 
       - name: Wait for preview server
-        run: npx wait-on http://127.0.0.1:5173 --timeout 60000
+        shell: bash scripts/ci/browser-private-step.sh {0}
+        run: npx --no-install wait-on http://127.0.0.1:5173 --timeout 60000
 
       - name: Verify server is responding
-        run: curl -I http://127.0.0.1:5173 | head -5
+        shell: bash scripts/ci/browser-private-step.sh {0}
+        run: node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
 
       - name: E2E router + nav smoke (chromium + smoke)
+        shell: bash scripts/ci/browser-private-step.sh {0}
         id: smoke_core
         env:
           TZ: Asia/Tokyo
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
           PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
           PLAYWRIGHT_SKIP_BUILD: '1'
+          PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
           VITE_E2E: '1'
           VITE_E2E_MSAL_MOCK: '1'
           VITE_SKIP_LOGIN: '1'
@@ -251,18 +254,14 @@ jobs:
           VITE_SCHEDULES_TZ: Asia/Tokyo
           PLAYWRIGHT_JUNIT_OUTPUT: 'test-results/junit-e2e-smoke-core.xml'
         run: |
-          echo "=== E2E flags ==="
-          echo "VITE_E2E=$VITE_E2E"
-          echo "VITE_E2E_MSAL_MOCK=$VITE_E2E_MSAL_MOCK"
-          echo "VITE_SKIP_LOGIN=$VITE_SKIP_LOGIN"
-          echo "=== Tooling ==="
-          node -v
-          npx playwright --version
-          echo "=== Run Core Smoke ==="
-          npm run e2e:smoke:router-nav
+          export E2E_FEATURE_SCHEDULE_NAV=1 E2E_FEATURE_SCHEDULE_ACCEPTANCE=1 E2E_FEATURE_SCHEDULE_WEEK_MONTH_TAB=1
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/test-results/results.json"
+          rm -f "$PLAYWRIGHT_JSON_OUTPUT_NAME"
+          npm run e2e:smoke:router-nav -- --reporter=json
         continue-on-error: true
 
       - name: E2E all smoke tests
+        shell: bash scripts/ci/browser-private-step.sh {0}
         id: smoke_all
         if: github.event_name != 'pull_request'
         env:
@@ -270,6 +269,7 @@ jobs:
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
           PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
           PLAYWRIGHT_SKIP_BUILD: '1'
+          PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
           VITE_E2E: '1'
           VITE_E2E_MSAL_MOCK: '1'
           VITE_SKIP_LOGIN: '1'
@@ -279,12 +279,19 @@ jobs:
           VITE_FEATURE_SCHEDULES: '1'
           PLAYWRIGHT_JUNIT_OUTPUT: 'test-results/junit-e2e-smoke-all.xml'
         run: |
+          export E2E_FEATURE_SCHEDULE_NAV=1 E2E_FEATURE_SCHEDULE_ACCEPTANCE=1 E2E_FEATURE_SCHEDULE_WEEK_MONTH_TAB=1
+          export PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/test-results/results.json"
+          rm -f "$PLAYWRIGHT_JSON_OUTPUT_NAME"
           npx playwright test \
             --config=playwright.smoke.config.ts \
             --project=smoke \
-            --reporter=list,junit,html \
+            --reporter=junit,json \
             --retries=1
         continue-on-error: true
+
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
 
       - name: Generate smoke test summary
         if: always()
@@ -303,38 +310,6 @@ jobs:
             echo "**Failures:** ${failures}" >> $GITHUB_STEP_SUMMARY
           fi
 
-      - name: Upload Playwright artifacts (always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-artifacts-smoke-${{ github.run_number }}
-          path: |
-            playwright-report/**
-            test-results/**
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Upload JUnit report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: junit-e2e-smoke-${{ github.run_number }}
-          path: test-results/junit-e2e-smoke-*.xml
-          retention-days: 7
-          if-no-files-found: warn
-
-      - name: Upload failure artifacts
-        if: failure() || steps.smoke_core.outcome == 'failure' || steps.smoke_all.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-failure-artifacts-${{ github.run_number }}
-          path: |
-            test-results/
-            playwright-report/
-            logs/
-          retention-days: 14
-          if-no-files-found: warn
-
       - name: Detect flaky smoke tests
         if: always()
         run: |
@@ -346,30 +321,20 @@ jobs:
             if [ "$retried" -gt 0 ]; then
               echo "⚠️ **$retried smoke test(s) required retry**" >> $GITHUB_STEP_SUMMARY
               echo "" >> $GITHUB_STEP_SUMMARY
-              echo "Flaky tests detected:" >> $GITHUB_STEP_SUMMARY
-              find test-results -name "*-retry*" -type d | sed 's/test-results\//- /' >> $GITHUB_STEP_SUMMARY || true
             else
               echo "✅ No retries - all smoke tests stable" >> $GITHUB_STEP_SUMMARY
             fi
           fi
 
-      - name: Analyze flaky tests (detailed)
-        if: always()
-        run: node scripts/analyze-flaky-tests.mjs
-        continue-on-error: true
-
-      - name: Upload flaky test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: flaky-test-report-smoke-${{ github.run_number }}
-          path: reports/flaky-tests.md
-          retention-days: 30
-          if-no-files-found: ignore
-
       - name: Extract stability metrics
         if: always()
-        run: node scripts/ops/extractStabilityMetrics.mjs test-results/results.json
+        env:
+          SMOKE_CORE: ${{ steps.smoke_core.outcome }}
+          SMOKE_ALL: ${{ steps.smoke_all.outcome }}
+        run: |
+          rm -f stability-metrics.json
+          env -u GITHUB_STEP_SUMMARY node scripts/ops/extractStabilityMetrics.mjs test-results/results.json >/dev/null 2>&1 || rm -f stability-metrics.json
+          node scripts/ci/safe-browser-evidence.mjs smoke
         continue-on-error: true
 
       - name: Upload stability metrics
@@ -377,7 +342,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: stability-metrics-${{ github.run_number }}
-          path: stability-metrics.json
+          path: ${{ runner.temp }}/stability-metrics.json
           retention-days: 90
           if-no-files-found: ignore
 

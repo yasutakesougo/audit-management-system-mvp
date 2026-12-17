@@ -8,6 +8,9 @@ on:
 jobs:
   schedule:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 30
     env:
       VITE_E2E: "1"
       VITE_E2E_MSAL_MOCK: "1"
@@ -19,31 +22,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-      - name: Configure manual offline runtime
-        if: (github.event_name == 'push' && github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/hotfix/kiosk-procedure-early-display') || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.number == 2593 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'hotfix/kiosk-procedure-early-display' && github.event.pull_request.base.ref == 'main')
-        shell: bash
-        run: |
-          cat <<'OFFLINE_ENV' >> "$GITHUB_ENV"
-          VITE_E2E=1
-          VITE_E2E_MSAL_MOCK=1
-          VITE_SKIP_LOGIN=1
-          VITE_SKIP_SHAREPOINT=1
-          VITE_FORCE_SHAREPOINT=0
-          VITE_DATA_PROVIDER=memory
-          VITE_DEMO_MODE=1
-          VITE_FORCE_DEMO=1
-          VITE_FEATURE_SCHEDULES_SP=0
-          VITE_FEATURE_SCHEDULES_GRAPH=0
-          VITE_SCHEDULES_SAVE_MODE=mock
-          VITE_MSAL_CLIENT_ID=dummy
-          VITE_MSAL_TENANT_ID=dummy
-          VITE_SP_RESOURCE=https://contoso.sharepoint.com
-          VITE_SP_SITE_RELATIVE=/sites/Audit
-          VITE_SP_SCOPE_DEFAULT=https://contoso.sharepoint.com/AllSites.Read
-          NOTIFY_WEBHOOK_URL=
-          TEAMS_WEBHOOK_URL=
-          VITE_TELEMETRY_URL=
-          OFFLINE_ENV
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -81,51 +60,21 @@ jobs:
         run: |
           npm ls dayjs || true
           node -e "console.log('dayjs resolved:', require.resolve('dayjs'))"
-      - name: Start dev server (background)
-        run: |
-          set -euo pipefail
-          nohup npm run dev -- --host 127.0.0.1 --port 5173 --strictPort --clearScreen false > vite-dev.log 2>&1 &
-          echo $! > vite-dev.pid
-          sleep 2
-          echo "Vite PID: $(cat vite-dev.pid)"
-          ps -p "$(cat vite-dev.pid)" -o pid,cmd || true
-          echo "---- vite-dev.log (head) ----"
-          head -n 200 vite-dev.log || true
-          echo "---- vite-dev.log (tail) ----"
-          tail -n 200 vite-dev.log || true
-      - name: Wait for dev server
-        run: |
-          set -euo pipefail
-          echo "Waiting for http://127.0.0.1:5173/ to respond with 200..."
-          for i in {1..60}; do
-            if curl -sf http://127.0.0.1:5173/ >/dev/null; then
-              echo "✅ Server ready after ${i} attempts"
-              exit 0
-            fi
-            echo "Attempt ${i}/60 failed, retrying in 3s..."
-            sleep 3
-          done
-          echo "❌ Server did not respond after 180s"
-          tail -n 100 vite-dev.log || true
-          exit 1
-      - name: Dump dev server log on failure
-        if: failure()
-        run: |
-          echo "---- vite-dev.log (tail) ----"
-          tail -n 400 vite-dev.log || true
-          echo "---- lsof 5173 ----"
-          lsof -iTCP:5173 -sTCP:LISTEN || true
       - name: Unit (week overlap)
         run: npm run test:schedule:unit
-      - name: E2E (ARIA smoke, fixtures)
+      - name: Run isolated Schedule ARIA
+        id: isolated_schedule
+        run: bash scripts/ci/run-perf-isolated.sh schedule
         env:
-          VITE_E2E: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_SCHEDULE_FIXTURES: "1"
-          PLAYWRIGHT_SKIP_BUILD: "1"
-          PLAYWRIGHT_WEB_SERVER_URL: "http://127.0.0.1:5173"
-          PLAYWRIGHT_WEB_SERVER_COMMAND: "true"
-        run: npm run test:schedule:e2e
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/${{ github.run_id }}-${{ github.run_attempt }}/schedule.json
+      - name: Upload sanitized Schedule ARIA evidence
+        if: always() && steps.isolated_schedule.outcome != 'skipped'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: schedule-isolated-evidence
+          path: ${{ runner.temp }}/${{ github.run_id }}-${{ github.run_attempt }}/schedule.json
+          if-no-files-found: error
+          retention-days: 7
 
 # Temporarily paused: this job can write to SharePoint.

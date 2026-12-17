@@ -101,18 +101,16 @@ export function useDailyRecordOrchestrator(): {
     handoffRecordsForContext,
   });
 
-  const todayAttendanceInfo = useMemo(() => {
-    const raw = useTodayAttendanceInfo(
-      (usersData ?? []) as unknown as AttendanceUserData[], 
-      (schedulesData ?? []) as unknown as AttendanceScheduleData[], 
-      uiState.records
-    );
-    return {
-      expectedCount: raw.expectedCount,
-      attendanceRate: raw.attendanceRate,
-      absentUserIds: raw.absentUserIds ?? [],
-    };
-  }, [usersData, schedulesData, uiState.records]);
+  const attendanceInfo = useTodayAttendanceInfo(
+    (usersData ?? []) as unknown as AttendanceUserData[],
+    (schedulesData ?? []) as unknown as AttendanceScheduleData[],
+    uiState.records,
+  );
+  const todayAttendanceInfo = useMemo(() => ({
+    expectedCount: attendanceInfo.expectedCount,
+    attendanceRate: attendanceInfo.attendanceRate,
+    absentUserIds: attendanceInfo.absentUserIds ?? [],
+  }), [attendanceInfo]);
 
   // 3. 業務ハンドラの定義
   const handleSaveRecordWithNext = useCallback(async (record: Omit<PersonDaily, 'id'>) => {

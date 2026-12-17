@@ -9,35 +9,13 @@ on:
 jobs:
   csp:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
-      - name: Configure manual offline runtime
-        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.number == 2593 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'hotfix/kiosk-procedure-early-display' && github.event.pull_request.base.ref == 'main')
-        shell: bash
-        run: |
-          cat <<'OFFLINE_ENV' >> "$GITHUB_ENV"
-          VITE_E2E=0
-          VITE_E2E_MSAL_MOCK=1
-          VITE_SKIP_LOGIN=1
-          VITE_SKIP_SHAREPOINT=1
-          VITE_FORCE_SHAREPOINT=0
-          VITE_DATA_PROVIDER=memory
-          VITE_DEMO_MODE=1
-          VITE_FORCE_DEMO=1
-          VITE_FEATURE_SCHEDULES_SP=0
-          VITE_FEATURE_SCHEDULES_GRAPH=0
-          VITE_SCHEDULES_SAVE_MODE=mock
-          VITE_MSAL_CLIENT_ID=dummy
-          VITE_MSAL_TENANT_ID=dummy
-          VITE_SP_RESOURCE=https://contoso.sharepoint.com
-          VITE_SP_SITE_RELATIVE=/sites/Audit
-          VITE_SP_SCOPE_DEFAULT=https://contoso.sharepoint.com/AllSites.Read
-          NOTIFY_WEBHOOK_URL=
-          TEAMS_WEBHOOK_URL=
-          VITE_TELEMETRY_URL=
-          OFFLINE_ENV
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -50,12 +28,17 @@ jobs:
             playwright-${{ runner.os }}-
       - run: npm ci
       - run: npx playwright install --with-deps
-      - run: npm run build
-      - run: npm run test:csp
+      - name: Verify browser network isolation
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Run original CSP gate inside loopback-only namespace
+        run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/csp-browser-test.sh
+      - name: Clean up browser network isolation
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
       - name: Upload CSP artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: csp-reports
-          path: csp-reports/**
+          path: csp-reports/violations.ndjson
           retention-days: 7

@@ -29,7 +29,7 @@ test.describe('exception-center a11y smoke', () => {
         initialPath: '/admin/exception-center',
       });
 
-      await expect(page.getByTestId('exception-center-page')).toBeVisible({
+      await expect(page.getByRole('heading', { name: /Exception Center/ })).toBeVisible({
         timeout: 20_000,
       });
 

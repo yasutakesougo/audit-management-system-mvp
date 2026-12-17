@@ -2,7 +2,7 @@ import { TESTIDS } from '@/testids';
 import { expect, test } from '@playwright/test';
 import { waitForScheduleReady } from './utils/wait';
 
-const scheduleNavLabel = /スケジュール/;
+const scheduleNavLabel = '週間予定';
 const isForcedSchedulesOn =
   process.env.VITE_FEATURE_SCHEDULES === '1' ||
   process.env.VITE_E2E_FORCE_SCHEDULES_WRITE === '1';

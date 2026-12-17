@@ -35,9 +35,9 @@ const smokeTestMatch = [
 ];
 
 const webServerEnvVarsSmoke = {
-  VITE_SP_RESOURCE: 'https://isogokatudouhome.sharepoint.com',
+  VITE_SP_RESOURCE: 'https://perf.invalid',
   VITE_SP_SITE_RELATIVE: '/sites/app-test',
-  VITE_SP_SCOPE_DEFAULT: 'https://isogokatudouhome.sharepoint.com/AllSites.Read',
+  VITE_SP_SCOPE_DEFAULT: 'https://perf.invalid/AllSites.Read',
   VITE_E2E: '1',
   VITE_E2E_MSAL_MOCK: 'true',
   VITE_SKIP_LOGIN: '1',
@@ -53,6 +53,10 @@ const webServerEnvVarsSmoke = {
   E2E_SAVE_MODE: 'mock',
 };
 
+// CI can supply a pre-verified loopback preview. Never launch the default
+// local-dev server as a fallback when that preview is unavailable.
+const webServerCommandOverride = process.env.PLAYWRIGHT_WEB_SERVER_COMMAND;
+
 const envPairs = Object.entries(webServerEnvVarsSmoke)
   .map(([key, value]) => `${key}=${value}`)
   .join(' ');
@@ -66,12 +70,12 @@ export default defineConfig({
     baseURL,
   },
   webServer: {
-    command: devCommand,
+    command: webServerCommandOverride || devCommand,
     url: baseURL,
     // CI でも既存サーバーを再利用し、並列/再試行時のポート競合を回避
     reuseExistingServer: true,
     timeout: 180_000,
-    env: {
+    env: webServerCommandOverride ? undefined : {
       ...process.env,
       ...webServerEnvVarsSmoke,
     },

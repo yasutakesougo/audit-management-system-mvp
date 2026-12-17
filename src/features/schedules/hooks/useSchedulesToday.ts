@@ -80,7 +80,7 @@ const toMiniSchedule = (item: ScheduleItem, index: number): MiniSchedule => {
 
 export type ScheduleSource = 'demo' | 'sharepoint';
 
-export function useSchedulesToday(max: number = 5) {
+export function useSchedulesToday(max: number = 5, enabled = true) {
 	const safeMax = Math.max(0, Math.min(max, MAX_SAFE_ITEMS));
 	const repository = useScheduleRepository();
 
@@ -94,7 +94,7 @@ export function useSchedulesToday(max: number = 5) {
 	const abortRef = useRef<AbortController | null>(null);
 
 	const source = useMemo<ScheduleSource>(
-		() => getCurrentScheduleRepositoryKind() as ScheduleSource,
+		() => getCurrentScheduleRepositoryKind() === 'real' ? 'sharepoint' : 'demo',
 		[repository],
 	);
 
@@ -113,7 +113,7 @@ export function useSchedulesToday(max: number = 5) {
 
 	useEffect(() => {
 		let alive = true;
-		if (!isSchedulesFeatureEnabled() || shouldSkipSharePoint()) {
+		if (!enabled || !isSchedulesFeatureEnabled() || shouldSkipSharePoint()) {
 			setData([]);
 			setLoading(false);
 			setError(null);
@@ -237,7 +237,7 @@ export function useSchedulesToday(max: number = 5) {
 			// ここでの abort() は「コンポーネントのアンマウント」または「依存（tick/max）変更」時のみ
 			abortRef.current?.abort();
 		};
-	}, [safeMax, todayISO, tick, repository, source]);
+	}, [enabled, safeMax, todayISO, tick, repository, source]);
 
 	return {
 		data,
