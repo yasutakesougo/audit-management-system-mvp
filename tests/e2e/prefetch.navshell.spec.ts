@@ -120,15 +120,28 @@ test('real navigation and the retired bindings exercise hover bundles and keyboa
 
 test('offline signal records no successful prefetch for the same configured link', async ({ page }) => {
   await setPrefetchOnline(page, false);
+  const probeRequests: Array<{ online: boolean }> = [];
+  let online = false;
+  const isProbe = (url: string) =>
+    new URL(url).pathname === '/tests/e2e/fixtures/prefetch-network-probe.ts';
+  page.on('request', (request) => {
+    if (isProbe(request.url())) probeRequests.push({ online });
+  });
   phase('fixture-open');
-  await page.goto(prefetchFixturePath);
+  await page.goto(prefetchFixturePath + '?keyboard-network-probe=1');
   phase('offline-negative');
   expect(await page.evaluate(() => navigator.onLine)).toBe(false);
   const dashboard = page.getByTestId('fixture-dashboard');
   await dashboard.press('ArrowDown');
   expect((await prefetchSpans(page)).filter((span) => span.key === 'route:dashboard')).toEqual([]);
+  expect(probeRequests).toEqual([]);
   phase('offline-online-positive');
   // Positive control, same browser and link, without opening network egress.
   await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => true }));
-  await expectDashboardIntent(page, 'kbd');
+  expect(await page.evaluate(() => navigator.onLine)).toBe(true);
+  online = true;
+  const response = page.waitForResponse((r) => isProbe(r.url()));
+  const [result] = await Promise.all([response, expectDashboardIntent(page, 'kbd')]);
+  expect(result.ok()).toBe(true);
+  expect(probeRequests).toEqual([{ online: true }]);
 });
