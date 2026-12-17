@@ -117,5 +117,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log('FAST_PREFETCH ' + JSON.stringify(result));
   console.log('FAST_PREFETCH_CASES ' + JSON.stringify(cases));
   console.log('FAST_PREFETCH_PHASES ' + JSON.stringify(phases));
+  if (phases.offline) {
+    console.log('FAST_PREFETCH_OFFLINE_PHASE ' + phases.offline.phase);
+    for (const signal of phases.offline.signals) console.log('FAST_PREFETCH_OFFLINE_SIGNAL ' + signal);
+  }
   if (!result.pass) process.exit(1);
 }
