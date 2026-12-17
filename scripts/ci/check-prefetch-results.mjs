@@ -12,7 +12,9 @@ const identities = [
 const states = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 
 const allowedPhases = {
-  shell: ['shell-open', 'shell-schedules-hover', 'shell-schedules-keyboard', 'shell-real-navigation', 'fixture-open',
+  shell: ['shell-open', 'shell-schedules-hover', 'schedules-href', 'schedules-pointer',
+    'schedules-route-completion', 'schedules-forms-completion', 'schedules-overlay-completion',
+    'schedules-route-hud', 'schedules-forms-hud', 'schedules-overlay-hud', 'schedules-hud-intent', 'shell-schedules-keyboard', 'shell-real-navigation', 'fixture-open',
     'fixture-dashboard-hover', 'fixture-dashboard-bundles', 'fixture-templates-hover', 'fixture-audit-keyboard'],
   offline: ['fixture-open', 'offline-negative', 'offline-online-positive'],
   viewport: [],
@@ -40,6 +42,28 @@ export function summarizePrefetchCases(report) {
   }));
 }
 
+const scheduleStatuses = new Set(['pending', 'completed', 'reused', 'error', 'aborted', 'skipped', 'other']);
+const moduleResponses = new Set(['module-http-504', 'module-http-error']);
+const fixedList = (items, allowed) => Array.isArray(items) ? [...new Set(items.filter(value => allowed.has(value)))] : [];
+
+function scheduleEvidence(annotations) {
+  const raw = annotations.find((item) => item.type === 'schedules-evidence')?.description;
+  if (typeof raw !== 'string' || raw.length > 2_048) return null;
+  try {
+    const data = JSON.parse(raw);
+    if (typeof data?.entered !== 'boolean') return null;
+    return {
+      entered: data.entered,
+      route: fixedList(data.route, scheduleStatuses),
+      forms: fixedList(data.forms, scheduleStatuses),
+      overlay: fixedList(data.overlay, scheduleStatuses),
+      moduleResponses: fixedList(data.moduleResponses, moduleResponses),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function summarizePrefetchPhases(report) {
   return Object.fromEntries([...collectCases(report)].map(([id, tests]) => {
     if (tests.length !== 1 || tests[0]?.results?.length !== 1) return [id, null];
@@ -49,7 +73,9 @@ export function summarizePrefetchPhases(report) {
     const phase = annotations.filter((a) => a.type === 'fast-prefetch-phase').at(-1)?.description;
     const signals = annotations.filter((a) => a.type === 'fast-prefetch-signal' && allowedSignals.has(a.description))
       .map((a) => a.description);
-    return [id, { phase: allowedPhases[id].includes(phase) ? phase : 'unknown', signals: [...new Set(signals)] }];
+    const safePhase = allowedPhases[id].includes(phase) ? phase : 'unknown';
+    const schedules = id === 'shell' && safePhase.startsWith('schedules-') ? scheduleEvidence(annotations) : null;
+    return [id, { phase: safePhase, signals: [...new Set(signals)], ...(schedules ? { schedules } : {}) }];
   }));
 }
 

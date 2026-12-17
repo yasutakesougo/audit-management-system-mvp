@@ -49,3 +49,24 @@ test('phase details are fixed per case and evidence rejects text from any unreco
   });
   assert.doesNotMatch(JSON.stringify(output), /PRIVATE/);
 });
+
+test('weekly-schedule hover evidence exposes only pointer, span states and module result classes', () => {
+  const annotations = [
+    { type: 'fast-prefetch-phase', description: 'schedules-route-completion' },
+    { type: 'schedules-evidence', description: JSON.stringify({
+      entered: true, route: ['pending', 'pending', 'error', 'PRIVATE URL'], forms: ['completed'],
+      overlay: [], moduleResponses: ['module-http-504', 'PRIVATE URL'], injected: 'PRIVATE HOST',
+    }) },
+  ];
+  const report = { suites: [{ specs: [{file: 'prefetch.navshell.spec.ts',
+    title: 'real navigation and the retired bindings exercise hover bundles and keyboard intent',
+    tests: [{results: [{status: 'failed', annotations}]}],
+  }] }] };
+  const result = summarizePrefetchPhases(report);
+  assert.deepEqual(result.shell, { phase: 'schedules-route-completion', signals: [], schedules: {
+    entered: true, route: ['pending', 'error'], forms: ['completed'], overlay: [], moduleResponses: ['module-http-504'],
+  } });
+  assert.doesNotMatch(JSON.stringify(result), /PRIVATE/);
+  annotations[1].description = 'PRIVATE MALFORMED JSON';
+  assert.deepEqual(summarizePrefetchPhases(report).shell, { phase: 'schedules-route-completion', signals: [] });
+});

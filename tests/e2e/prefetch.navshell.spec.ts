@@ -44,15 +44,43 @@ test('real navigation and the retired bindings exercise hover bundles and keyboa
   await setPrefetchOnline(page, true);
   await page.goto('/');
   const hud = await openPrefetchHud(page);
-  phase('shell-schedules-hover');
   const schedules = page.getByTestId('nav-schedules');
-  await expect(schedules).toHaveAttribute('href', '/schedules/week');
-  await schedules.hover();
-  for (const key of ['route:schedules:week', 'mui:forms', 'mui:overlay']) {
-    await expectIntent(page, key, 'hover', '週間予定');
-    await expect(hud).toContainText(key);
+  const keys = ['route:schedules:week', 'mui:forms', 'mui:overlay'];
+  let entered = false;
+  const responseKinds = new Set<string>();
+  await page.exposeFunction('__pwSchedulesPointer', () => { entered = true; });
+  const track = (response: { status(): number; url(): string }) => {
+    const url = new URL(response.url());
+    if (url.origin === new URL(page.url()).origin && /(?:^\/src\/|\/\.vite(?:[^/]+)?\/deps\/)/.test(url.pathname)
+        && response.status() >= 400) responseKinds.add(response.status() === 504 ? 'module-http-504' : 'module-http-error');
+  };
+  page.on('response', track);
+  try {
+    phase('schedules-href');
+    await expect(schedules).toHaveAttribute('href', '/schedules/week');
+    await schedules.evaluate((el) => el.addEventListener('pointerenter', () => {
+      (window as unknown as { __pwSchedulesPointer: () => void }).__pwSchedulesPointer();
+    }, { once: true }));
+    phase('schedules-pointer');
+    await schedules.hover();
+    for (const [i, key] of keys.entries()) {
+      phase(['schedules-route-completion', 'schedules-forms-completion', 'schedules-overlay-completion'][i]);
+      await expectIntent(page, key, 'hover', '週間予定');
+      phase(['schedules-route-hud', 'schedules-forms-hud', 'schedules-overlay-hud'][i]);
+      await expect(hud).toContainText(key);
+    }
+    phase('schedules-hud-intent');
+    await expect(hud).toContainText('intent:hover');
+  } finally {
+    page.off('response', track);
+    const spans = await prefetchSpans(page).catch(() => []);
+    const known = ['pending','completed','reused','error','aborted','skipped'];
+    const summarize = (key: string) => spans.filter(s => s.key === key && s.source === 'hover')
+      .map(s => known.includes(s.status) ? s.status : 'other');
+    test.info().annotations.push({ type: 'schedules-evidence', description: JSON.stringify({
+      entered, route: summarize(keys[0]), forms: summarize(keys[1]), overlay: summarize(keys[2]), moduleResponses: [...responseKinds],
+    }) });
   }
-  await expect(hud).toContainText('intent:hover');
   phase('shell-schedules-keyboard');
   await schedules.press('ArrowDown');
   await expectIntent(page, 'route:schedules:week', 'kbd', '週間予定');
