@@ -1,4 +1,4 @@
-name: Diagnose isolated Preflight shard 2 of 8
+name: Verify isolated Preflight live-diagnostic partition
 'on':
   push:
     branches:
@@ -18,13 +18,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: d97be00c897f857b3c73dc6db42dd89da56358ef
+        ref: e38777a65305267c558b8b692f3c7296746506f6
         persist-credentials: false
     - name: Confirm pinned candidate
-      run: 'test "$(git rev-parse HEAD)" = ''d97be00c897f857b3c73dc6db42dd89da56358ef''
+      run: 'test "$(git rev-parse HEAD)" = ''e38777a65305267c558b8b692f3c7296746506f6''
         || exit 1
 
-        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''d97be00c897f857b3c73dc6db42dd89da56358ef''
+        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''e38777a65305267c558b8b692f3c7296746506f6''
         "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"'
     - uses: actions/setup-node@v4
       with:
