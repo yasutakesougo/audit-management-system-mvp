@@ -17,13 +17,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: 5ef17f4beae68ded476525e1bffb6dc4feaad297
+        ref: 42c5def27d4a033232e32b0555b47b840779d846
         persist-credentials: false
     - name: Confirm pinned candidate
-      run: 'test "$(git rev-parse HEAD)" = ''5ef17f4beae68ded476525e1bffb6dc4feaad297''
+      run: 'test "$(git rev-parse HEAD)" = ''42c5def27d4a033232e32b0555b47b840779d846''
         || exit 1
 
-        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''5ef17f4beae68ded476525e1bffb6dc4feaad297''
+        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''42c5def27d4a033232e32b0555b47b840779d846''
         "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"'
     - uses: actions/setup-node@v4
       with:
