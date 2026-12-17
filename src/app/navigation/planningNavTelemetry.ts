@@ -1,7 +1,6 @@
 import type { NavAudience } from '@/app/config/navigationConfig.types';
 import type { Role } from '@/auth/roles';
-import { getDb, isFirestoreWriteAvailable } from '@/infra/firestore/client';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { isFirestoreWriteAvailable } from '@/infra/firestore/availability';
 
 export const PLANNING_NAV_TELEMETRY_EVENTS = {
   VISIBILITY_CHANGED: 'planning_nav_visibility_changed',
@@ -89,26 +88,24 @@ export function recordPlanningNavTelemetry(event: PlanningNavTelemetryEvent): vo
     return;
   }
 
-  const payloadBase = {
-    ...event,
-    event: event.eventName,
-    type: 'planning_nav_telemetry' as const,
-    ts: serverTimestamp(),
-    clientTs: new Date().toISOString(),
-  };
-  const payload = Object.fromEntries(
-    Object.entries(payloadBase).filter(([, value]) => value !== undefined),
+  const baseFields = Object.fromEntries(
+    Object.entries({
+      ...event,
+      event: event.eventName,
+      type: 'planning_nav_telemetry' as const,
+      clientTs: new Date().toISOString(),
+    }).filter(([, value]) => value !== undefined),
   );
 
-  try {
-    addDoc(collection(getDb(), 'telemetry'), payload).catch((err) => {
+  void (async () => {
+    try {
+      const { writeTelemetryDocument } = await import('@/infra/firestore/telemetryWriter');
+      await writeTelemetryDocument('telemetry', baseFields);
+    } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[planning-nav:telemetry] write failed', err);
-    });
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.warn('[planning-nav:telemetry] skipped (db not ready)', err);
-  }
+    }
+  })();
 }
 
 type PlanningNavContext = Pick<

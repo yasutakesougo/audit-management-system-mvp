@@ -12,7 +12,7 @@
  * 共有されたとみなす（Phase 3 で明示的な証跡記録に拡張可能）。
  */
 
-import { GavelOutlined as GavelIcon } from '@mui/icons-material';
+import GavelIcon from '@mui/icons-material/GavelOutlined';
 import {
   Card,
   CardContent,

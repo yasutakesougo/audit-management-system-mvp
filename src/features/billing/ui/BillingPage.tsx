@@ -24,17 +24,15 @@ import {
   InputLabel,
   Alert,
 } from '@mui/material';
-import {
-  Download as DownloadIcon,
-  Print as PrintIcon,
-  CheckCircle as CheckCircleIcon,
-  RadioButtonUnchecked as UncheckedIcon,
-  Payments as PaymentsIcon,
-  Coffee as CoffeeIcon,
-  CurrencyYen as YenIcon,
-  AccountCircle as AccountCircleIcon,
-  Check as CheckIcon,
-} from '@mui/icons-material';
+import DownloadIcon from '@mui/icons-material/Download';
+import PrintIcon from '@mui/icons-material/Print';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import UncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
+import PaymentsIcon from '@mui/icons-material/Payments';
+import CoffeeIcon from '@mui/icons-material/Coffee';
+import YenIcon from '@mui/icons-material/CurrencyYen';
+import AccountCircleIcon from '@mui/icons-material/AccountCircle';
+import CheckIcon from '@mui/icons-material/Check';
 import { useBillingSummary } from '../hooks/useBillingSummary';
 import type { BillingOrderRepository } from '../ports/billingOrderRepository';
 

@@ -1,5 +1,6 @@
 import { TESTIDS } from '@/testids';
-import { SaveAlt as SaveAltIcon, Save as SaveIcon } from '@mui/icons-material';
+import SaveAltIcon from '@mui/icons-material/SaveAlt';
+import SaveIcon from '@mui/icons-material/Save';
 import {
     Alert,
     Box,

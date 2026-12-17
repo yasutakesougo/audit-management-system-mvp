@@ -1,5 +1,4 @@
-import { getDb, isFirestoreWriteAvailable } from '@/infra/firestore/client';
-import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { isFirestoreWriteAvailable } from '@/infra/firestore/availability';
 
 export const HUB_TELEMETRY_EVENTS = {
   HUB_VIEWED: 'hub_viewed',
@@ -38,21 +37,20 @@ export function recordHubTelemetry(event: HubTelemetryEvent): void {
     return;
   }
 
-  const payload = {
+  const baseFields = {
     ...event,
     event: event.eventName,
     type: 'hub_entry_telemetry' as const,
-    ts: serverTimestamp(),
     clientTs: new Date().toISOString(),
   };
 
-  try {
-    addDoc(collection(getDb(), 'telemetry'), payload).catch((err) => {
+  void (async () => {
+    try {
+      const { writeTelemetryDocument } = await import('@/infra/firestore/telemetryWriter');
+      await writeTelemetryDocument('telemetry', baseFields);
+    } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[hub:telemetry] write failed', err);
-    });
-  } catch (err) {
-    // eslint-disable-next-line no-console
-    console.warn('[hub:telemetry] skipped (db not ready)', err);
-  }
+    }
+  })();
 }

@@ -1,4 +1,4 @@
-import dayjs from 'dayjs';
+import { differenceInMinutes, format, isValid, parseISO } from 'date-fns';
 import { normalizeServiceType as normalizeSharePointServiceType } from '@/sharepoint/serviceTypes';
 import type { CreateScheduleEventInput, ScheduleServiceType } from '../data';
 
@@ -17,10 +17,12 @@ const SERVICE_TYPE_LABELS: Partial<Record<ScheduleServiceType, string>> = {
   other: 'その他',
 };
 
-const parseTime = (value?: string | null) => {
+const parseTime = (value?: string | null): Date | null => {
   if (!value) return null;
-  const parsed = dayjs(value);
-  return parsed.isValid() ? parsed : null;
+  const isoParsed = parseISO(value);
+  if (isValid(isoParsed)) return isoParsed;
+  const fallback = new Date(value);
+  return isValid(fallback) ? fallback : null;
 };
 
 const formatTimeRange = (startLocal?: string | null, endLocal?: string | null): TimeRangeInfo => {
@@ -28,18 +30,18 @@ const formatTimeRange = (startLocal?: string | null, endLocal?: string | null): 
   const end = parseTime(endLocal);
 
   if (start && end) {
-    if (end.diff(start, 'minute') === 0) {
+    if (differenceInMinutes(end, start) === 0) {
       return { label: '終日の予定', isAllDay: true };
     }
-    return { label: `${start.format('HH:mm')}〜${end.format('HH:mm')}`, isAllDay: false };
+    return { label: `${format(start, 'HH:mm')}〜${format(end, 'HH:mm')}`, isAllDay: false };
   }
 
   if (start) {
-    return { label: `${start.format('HH:mm')}〜`, isAllDay: false };
+    return { label: `${format(start, 'HH:mm')}〜`, isAllDay: false };
   }
 
   if (end) {
-    return { label: `${end.format('HH:mm')} まで`, isAllDay: false };
+    return { label: `${format(end, 'HH:mm')} まで`, isAllDay: false };
   }
 
   return { label: '時間未定', isAllDay: false };

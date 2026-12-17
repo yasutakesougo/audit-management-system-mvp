@@ -1,16 +1,14 @@
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { ActionCenterItem } from '../domain/actionCenterTypes';
-import { 
-  Info as AlertCircle, 
-  ArrowForward as ArrowRight, 
-  CheckCircle as CheckCircle2, 
-  Assignment as ClipboardList, 
-  Warning as AlertTriangle,
-  Thermostat as ThermostatIcon,
-  LocalShipping as TransportIcon,
-  Description as PlanningIcon
-} from '@mui/icons-material';
+import AlertCircle from '@mui/icons-material/Info';
+import ArrowRight from '@mui/icons-material/ArrowForward';
+import CheckCircle2 from '@mui/icons-material/CheckCircle';
+import ClipboardList from '@mui/icons-material/Assignment';
+import AlertTriangle from '@mui/icons-material/Warning';
+import ThermostatIcon from '@mui/icons-material/Thermostat';
+import TransportIcon from '@mui/icons-material/LocalShipping';
+import PlanningIcon from '@mui/icons-material/Description';
 
 interface ActionCenterWidgetProps {
   actions: ActionCenterItem[];

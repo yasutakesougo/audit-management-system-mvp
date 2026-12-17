@@ -11,14 +11,12 @@
 
 import { motionTokens } from '@/app/theme';
 import { TESTIDS, tid } from '@/testids';
-import {
-    ChatBubbleOutline as ChatBubbleOutlineIcon,
-    ExpandLess as ExpandLessIcon,
-    ExpandMore as ExpandMoreIcon,
-    History as HistoryIcon,
-    OpenInNew as OpenInNewIcon,
-    PersonAdd as PersonAddIcon,
-} from '@mui/icons-material';
+import ChatBubbleOutlineIcon from '@mui/icons-material/ChatBubbleOutline';
+import ExpandLessIcon from '@mui/icons-material/ExpandLess';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import HistoryIcon from '@mui/icons-material/History';
+import OpenInNewIcon from '@mui/icons-material/OpenInNew';
+import PersonAddIcon from '@mui/icons-material/PersonAdd';
 import {
     Box,
     Button,

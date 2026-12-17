@@ -5,6 +5,11 @@ import { resolve } from 'node:path';
 // Robust CI detection (handles CI=true, CI=1, CI=yes, etc.)
 const isCI = !!process.env.CI;
 
+const domainInclude = [
+  'src/domain/**/*.spec.ts',
+  'src/features/**/domain/**/*.spec.ts',
+];
+
 export default defineConfig({
   plugins: [react()],
   test: {
@@ -21,6 +26,43 @@ export default defineConfig({
     // Combined with maxWorkers: 1, this runs files sequentially (avoiding port/resource clashes)
     // while fully reclaiming memory after each file completes, preventing memory leaks/OOM.
     fileParallelism: true,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'domain',
+          environment: 'node',
+          include: domainInclude,
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'app',
+          environment: 'jsdom',
+          exclude: [
+            ...domainInclude,
+            '**/node_modules/**',
+            '**/dist/**',
+            'tests/e2e/**',
+            'tests/integration/**',
+            'tests/regression/**',
+            'tests/unit/briefing.edge.spec.ts',
+            'tests/unit/spClient.schedule.spec.ts',
+            'tests/unit/schedule/briefing.user.spec.ts',
+            'tests/unit/schedule/month.spec.ts',
+            'tests/unit/schedule.spMap*.spec.ts',
+            'scripts/ci/__tests__/merge-deep-e2e-lanes.spec.mjs',
+            'scripts/ci/__tests__/resolve-deep-e2e-lane.spec.mjs',
+            'scripts/ci/__tests__/deploy-cloudflare-worker-workflow-contract.spec.mjs',
+            'scripts/ci/__tests__/compare-formal-deep-v3.spec.mjs',
+            'scripts/ci/__tests__/e2e-deep-workflow-contract.spec.mjs',
+            'playwright.config.ts',
+            'playwright.*.config.ts',
+          ],
+        },
+      },
+    ],
     exclude: [
       '**/node_modules/**',
       '**/dist/**',
@@ -41,7 +83,7 @@ export default defineConfig({
       'playwright.*.config.ts'
     ],
     coverage: {
-      provider: 'istanbul',
+      provider: 'v8',
       reporter: ['text', 'lcov', 'json', 'json-summary', 'html'],
       exclude: [
         'node_modules/',

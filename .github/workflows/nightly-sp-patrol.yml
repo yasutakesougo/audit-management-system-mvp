@@ -5,6 +5,10 @@ on:
     - cron: '0 18 * * *' # 毎日日本時間 3:00 (JST = UTC+9)
   workflow_dispatch:      # 手動実行用
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   patrol:
     name: Schema Stability Check

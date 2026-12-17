@@ -5,12 +5,10 @@
  * 時刻 + 利用者名 + 未確認インジケーター + ステータスバッジ を表示。
  */
 
-import {
-    AccessTime as AccessTimeIcon,
-    CheckCircle as CheckCircleIcon,
-    FiberManualRecord as FiberManualRecordIcon,
-    RadioButtonUnchecked as RadioButtonUncheckedIcon,
-} from '@mui/icons-material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import CheckCircleIcon from '@mui/icons-material/CheckCircle';
+import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
+import RadioButtonUncheckedIcon from '@mui/icons-material/RadioButtonUnchecked';
 import { Box, Chip, Stack, Typography } from '@mui/material';
 import React from 'react';
 import { motionTokens } from '@/app/theme';

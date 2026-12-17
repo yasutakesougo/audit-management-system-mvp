@@ -17,7 +17,7 @@ export function hydrateStaffAttendanceFromStorage(): void {
 
     const store = useStaffAttendanceStore();
     parsed.attendances.forEach((att) => {
-      store.upsert(att);
+      store.upsert(att, { silent: true });
     });
 
     console.info(
@@ -37,4 +37,51 @@ export function saveStaffAttendanceToStorage(): void {
   } catch (error) {
     console.warn('[staff-attendance] save failed:', error);
   }
+}
+
+/**
+ * ストア変更を購読し、デバウンス付きで localStorage に永続化する。
+ * 未変更時は一切シリアライズ／I/O を行わない。
+ */
+export function subscribeStaffAttendancePersistence(debounceMs = 500): () => void {
+  const store = useStaffAttendanceStore();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let dirty = false;
+
+  const flush = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (!dirty) return;
+    dirty = false;
+    saveStaffAttendanceToStorage();
+  };
+
+  const unsubscribe = store.subscribe(() => {
+    dirty = true;
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+    timer = setTimeout(() => {
+      timer = null;
+      if (!dirty) return;
+      dirty = false;
+      saveStaffAttendanceToStorage();
+    }, debounceMs);
+  });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+  }
+
+  return () => {
+    unsubscribe();
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+    }
+    flush();
+  };
 }

@@ -9,6 +9,10 @@ on:
       - 'scripts/ci/run-danger-with-retry.mjs'
       - 'scripts/ci/__tests__/run-danger-with-retry.spec.mjs'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   danger:
     name: Run Danger.js Guardrails

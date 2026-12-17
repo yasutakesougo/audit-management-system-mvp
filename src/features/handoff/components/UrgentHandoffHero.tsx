@@ -20,11 +20,9 @@ import {
   Stack,
   Typography,
 } from '@mui/material';
-import {
-  CheckCircleOutline as DoneIcon,
-  OpenInNew as OpenIcon,
-  Warning as WarningIcon,
-} from '@mui/icons-material';
+import DoneIcon from '@mui/icons-material/CheckCircleOutline';
+import OpenIcon from '@mui/icons-material/OpenInNew';
+import WarningIcon from '@mui/icons-material/Warning';
 import type { NextHandoffAction } from '../domain/resolveNextHandoffAction';
 import { getSeverityColor } from '../handoffConstants';
 

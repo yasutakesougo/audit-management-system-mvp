@@ -18,6 +18,10 @@ vi.mock('firebase/firestore', () => ({
   serverTimestamp: () => 'mock-server-timestamp',
 }));
 
+vi.mock('@/infra/firestore/availability', () => ({
+  isFirestoreWriteAvailable: () => firestoreWriteAvailable,
+}));
+
 vi.mock('@/infra/firestore/client', () => ({
   getDb: () => 'mock-db',
   isFirestoreWriteAvailable: () => firestoreWriteAvailable,
@@ -30,7 +34,7 @@ describe('planningNavTelemetry', () => {
     localStorage.clear();
   });
 
-  it('records planning navigation telemetry payload', () => {
+  it('records planning navigation telemetry payload', async () => {
     const event: PlanningNavTelemetryEvent = {
       eventName: PLANNING_NAV_TELEMETRY_EVENTS.VISIBILITY_CHANGED,
       role: 'admin',
@@ -44,22 +48,24 @@ describe('planningNavTelemetry', () => {
 
     recordPlanningNavTelemetry(event);
 
-    expect(mockCollection).toHaveBeenCalledWith('mock-db', 'telemetry');
-    expect(mockAddDoc).toHaveBeenCalledWith(
-      'mock-collection-ref',
-      expect.objectContaining({
-        type: 'planning_nav_telemetry',
-        event: PLANNING_NAV_TELEMETRY_EVENTS.VISIBILITY_CHANGED,
-        eventName: PLANNING_NAV_TELEMETRY_EVENTS.VISIBILITY_CHANGED,
-        role: 'admin',
-        navAudience: 'admin',
-        visible: true,
-        ts: 'mock-server-timestamp',
-      }),
-    );
+    await vi.waitFor(() => {
+      expect(mockCollection).toHaveBeenCalledWith('mock-db', 'telemetry');
+      expect(mockAddDoc).toHaveBeenCalledWith(
+        'mock-collection-ref',
+        expect.objectContaining({
+          type: 'planning_nav_telemetry',
+          event: PLANNING_NAV_TELEMETRY_EVENTS.VISIBILITY_CHANGED,
+          eventName: PLANNING_NAV_TELEMETRY_EVENTS.VISIBILITY_CHANGED,
+          role: 'admin',
+          navAudience: 'admin',
+          visible: true,
+          ts: 'mock-server-timestamp',
+        }),
+      );
+    });
   });
 
-  it('is no-op when Firestore write is unavailable', () => {
+  it('is no-op when Firestore write is unavailable', async () => {
     firestoreWriteAvailable = false;
     recordPlanningNavTelemetry({
       eventName: PLANNING_NAV_TELEMETRY_EVENTS.PAGE_ARRIVED,
@@ -68,11 +74,12 @@ describe('planningNavTelemetry', () => {
       source: 'appshell',
       trigger: 'route_change',
     });
+    await Promise.resolve();
     expect(mockCollection).not.toHaveBeenCalled();
     expect(mockAddDoc).not.toHaveBeenCalled();
   });
 
-  it('marks initial exposure only once', () => {
+  it('marks initial exposure only once', async () => {
     const now = Date.parse('2026-04-09T00:00:00.000Z');
     markPlanningNavInitialExposure(
       {
@@ -96,16 +103,18 @@ describe('planningNavTelemetry', () => {
     );
 
     expect(localStorage.getItem(PLANNING_NAV_STORAGE_KEYS.FIRST_VISIBLE_AT_MS)).toBe(String(now));
-    expect(mockAddDoc).toHaveBeenCalledTimes(1);
-    expect(mockAddDoc).toHaveBeenCalledWith(
-      'mock-collection-ref',
-      expect.objectContaining({
-        event: PLANNING_NAV_TELEMETRY_EVENTS.INITIAL_EXPOSED,
-      }),
-    );
+    await vi.waitFor(() => {
+      expect(mockAddDoc).toHaveBeenCalledTimes(1);
+      expect(mockAddDoc).toHaveBeenCalledWith(
+        'mock-collection-ref',
+        expect.objectContaining({
+          event: PLANNING_NAV_TELEMETRY_EVENTS.INITIAL_EXPOSED,
+        }),
+      );
+    });
   });
 
-  it('emits retention event once after the retention window', () => {
+  it('emits retention event once after the retention window', async () => {
     const firstVisibleAt = Date.parse('2026-04-01T00:00:00.000Z');
     const now = Date.parse('2026-04-10T00:00:00.000Z');
     localStorage.setItem(
@@ -135,17 +144,19 @@ describe('planningNavTelemetry', () => {
     );
 
     expect(localStorage.getItem(PLANNING_NAV_STORAGE_KEYS.RETENTION_EMITTED)).toBe('1');
-    expect(mockAddDoc).toHaveBeenCalledTimes(1);
-    expect(mockAddDoc).toHaveBeenCalledWith(
-      'mock-collection-ref',
-      expect.objectContaining({
-        event: PLANNING_NAV_TELEMETRY_EVENTS.RETAINED_AFTER_INITIAL,
-        retentionWindowDays: 7,
-      }),
-    );
+    await vi.waitFor(() => {
+      expect(mockAddDoc).toHaveBeenCalledTimes(1);
+      expect(mockAddDoc).toHaveBeenCalledWith(
+        'mock-collection-ref',
+        expect.objectContaining({
+          event: PLANNING_NAV_TELEMETRY_EVENTS.RETAINED_AFTER_INITIAL,
+          retentionWindowDays: 7,
+        }),
+      );
+    });
   });
 
-  it('does not emit retention event before the retention window', () => {
+  it('does not emit retention event before the retention window', async () => {
     const firstVisibleAt = Date.parse('2026-04-08T00:00:00.000Z');
     const now = Date.parse('2026-04-10T00:00:00.000Z');
     localStorage.setItem(
@@ -164,6 +175,7 @@ describe('planningNavTelemetry', () => {
       { nowMs: now, retentionWindowDays: 7 },
     );
 
+    await Promise.resolve();
     expect(localStorage.getItem(PLANNING_NAV_STORAGE_KEYS.RETENTION_EMITTED)).toBeNull();
     expect(mockAddDoc).not.toHaveBeenCalled();
   });

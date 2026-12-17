@@ -545,4 +545,38 @@ describe('Cloudflare Worker - SharePoint Proxy', () => {
     expect(tokenPayload.exp).toEqual(expect.any(Number));
     expect((tokenPayload.exp as number) - (tokenPayload.iat as number)).toBe(3600);
   });
+
+  describe('static asset Cache-Control headers', () => {
+    it('sets immutable cache only on /assets/* paths', async () => {
+      const assetsFetch = vi.fn().mockResolvedValue(new Response('console.log(1)', { status: 200 }));
+      const response = await worker.fetch(new Request('https://app.example/assets/App-abc123.js'), {
+        ...defaultEnv,
+        ASSETS: { fetch: assetsFetch },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('public, max-age=31536000, immutable');
+    });
+
+    it('sets no-store on /env.runtime.json', async () => {
+      const assetsFetch = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
+      const response = await worker.fetch(new Request('https://app.example/env.runtime.json'), {
+        ...defaultEnv,
+        ASSETS: { fetch: assetsFetch },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+    });
+
+    it('sets must-revalidate on unhashed root dot-files and manifest', async () => {
+      for (const pathname of ['/robots.txt', '/manifest.webmanifest']) {
+        const assetsFetch = vi.fn().mockResolvedValue(new Response('ok', { status: 200 }));
+        const response = await worker.fetch(new Request(`https://app.example${pathname}`), {
+          ...defaultEnv,
+          ASSETS: { fetch: assetsFetch },
+        });
+        expect(response.status).toBe(200);
+        expect(response.headers.get('Cache-Control')).toBe('public, max-age=0, must-revalidate');
+      }
+    });
+  });
 });

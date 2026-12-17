@@ -22,8 +22,8 @@ import {
     validateDailyRecordForm,
     type ProblemBehaviorSuggestion,
 } from './dailyRecordFormLogic';
-import type { DailyUserOption } from '../../index';
-import { useDailyUserOptions } from '../../index';
+import type { DailyUserOption } from './useDailyUserOptions';
+import { useDailyUserOptions } from './useDailyUserOptions';
 
 export interface DailyRecordFormStateParams {
   open: boolean;

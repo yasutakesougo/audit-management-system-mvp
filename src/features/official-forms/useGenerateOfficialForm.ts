@@ -12,7 +12,6 @@ import type { IUserMaster } from '@/features/users/types';
 import { readEnv } from '@/lib/env';
 import { useSP } from '@/lib/spClient';
 import type { SeikatsuKaigoSheetInput } from './generateSeikatsuKaigoExcel';
-import { generateSeikatsuKaigoExcel } from './generateSeikatsuKaigoExcel';
 import { uploadToSharePointLibrary } from './uploadToSharePoint';
 
 /** 事業所番号: env → 将来は SP設定リスト */
@@ -75,11 +74,12 @@ export function useGenerateOfficialForm(): UseGenerateOfficialFormReturn {
       // 2) レコードがあるユーザーコードを特定
       const userCodesWithRecords = new Set(allRecords.map((r) => r.userCode));
 
-      // 3) テンプレ取得（1回だけ）
+      // 3) テンプレ取得（1回だけ） & Excel生成モジュール遅延ロード
       // eslint-disable-next-line no-restricted-globals -- 静的アセット: 認証不要のテンプレートファイル取得
       const templateRes = await fetch('/templates/seikatsu_kaigo_template.xlsx');
       if (!templateRes.ok) throw new Error('テンプレートが見つかりません');
       const templateBuf = await templateRes.arrayBuffer();
+      const { generateSeikatsuKaigoExcel } = await import('./generateSeikatsuKaigoExcel');
 
       // 4) レコードがあるユーザーごとに生成＋保存
       for (const userCode of userCodesWithRecords) {

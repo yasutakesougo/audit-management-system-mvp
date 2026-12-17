@@ -2,7 +2,7 @@ import { WriteDisabledBanner } from '@/components/WriteDisabledBanner';
 import { DataLayerStatusBanner } from '@/components/dev/DataLayerStatusBanner';
 import { HydrationHud } from '@/debug/HydrationHud';
 import { SettingsProvider } from '@/features/settings';
-import { hydrateStaffAttendanceFromStorage, saveStaffAttendanceToStorage } from '@/features/staff/attendance/persist';
+import { hydrateStaffAttendanceFromStorage, subscribeStaffAttendancePersistence } from '@/features/staff/attendance/persist';
 import CssBaseline from '@mui/material/CssBaseline';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React, { useEffect, useSyncExternalStore } from 'react';
@@ -28,6 +28,9 @@ const hydrationHudEnabled = readBool('VITE_FEATURE_HYDRATION_HUD', false);
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
+      staleTime: 60_000,
+      gcTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
       retry: (failureCount, error) => {
         if (isSharePointThrottleError(error)) {
           return false;
@@ -69,10 +72,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const saveInterval = setInterval(() => {
-      saveStaffAttendanceToStorage();
-    }, 2000);
-    return () => clearInterval(saveInterval);
+    return subscribeStaffAttendancePersistence();
   }, []);
 
   const pathname = useSyncExternalStore(subscribeToRoute, currentPathname, currentPathname);

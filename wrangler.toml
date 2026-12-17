@@ -18,4 +18,4 @@ VITE_SP_LIST_BILLING_ORDERS_SITE_RELATIVE = "/sites/2"
 directory = "./dist"
 # not_found_handling is handled manually in worker.ts for SPA routing
 binding = "ASSETS"
-run_worker_first = true
+run_worker_first = ["/*", "!/assets/*"]

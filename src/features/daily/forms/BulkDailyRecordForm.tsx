@@ -1,15 +1,13 @@
 import { TESTIDS } from '@/testids';
-import {
-    AccessTime as AccessTimeIcon,
-    Cancel as CancelIcon,
-    ClearAll as ClearAllIcon,
-    ExpandMore as ExpandMoreIcon,
-    Group as GroupIcon,
-    PersonAdd as PersonAddIcon,
-    Person as PersonIcon,
-    Save as SaveIcon,
-    Search as SearchIcon
-} from '@mui/icons-material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import CancelIcon from '@mui/icons-material/Cancel';
+import ClearAllIcon from '@mui/icons-material/ClearAll';
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
+import GroupIcon from '@mui/icons-material/Group';
+import PersonAddIcon from '@mui/icons-material/PersonAdd';
+import PersonIcon from '@mui/icons-material/Person';
+import SaveIcon from '@mui/icons-material/Save';
+import SearchIcon from '@mui/icons-material/Search';
 import {
     Accordion,
     AccordionDetails,

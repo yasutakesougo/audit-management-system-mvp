@@ -1,18 +1,16 @@
 import { PageHeader } from '@/components/PageHeader';
 import { TESTIDS, tid } from '@/testids';
-import {
-  AccessTime as AccessTimeIcon,
-  ArrowBack as ArrowBackIcon,
-  CalendarMonth as CalendarIcon,
-  CalendarViewMonth as MonthIcon,
-  CalendarViewWeek as WeekIcon,
-  ChevronLeft as ChevronLeftIcon,
-  ChevronRight as ChevronRightIcon,
-  Close as CloseIcon,
-  EditNote as EditNoteIcon,
-  Today as TodayIcon,
-  ViewDay as DayIcon,
-} from '@mui/icons-material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
+import ArrowBackIcon from '@mui/icons-material/ArrowBack';
+import CalendarIcon from '@mui/icons-material/CalendarMonth';
+import MonthIcon from '@mui/icons-material/CalendarViewMonth';
+import WeekIcon from '@mui/icons-material/CalendarViewWeek';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import CloseIcon from '@mui/icons-material/Close';
+import EditNoteIcon from '@mui/icons-material/EditNote';
+import TodayIcon from '@mui/icons-material/Today';
+import DayIcon from '@mui/icons-material/ViewDay';
 import {
   Alert,
   Box,

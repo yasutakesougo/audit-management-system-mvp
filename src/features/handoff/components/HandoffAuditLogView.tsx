@@ -5,9 +5,7 @@
  * TodayHandoffTimelineList の展開エリアに埋め込んで使用。
  */
 
-import {
-    History as HistoryIcon,
-} from '@mui/icons-material';
+import HistoryIcon from '@mui/icons-material/History';
 import {
     Box,
     Chip,

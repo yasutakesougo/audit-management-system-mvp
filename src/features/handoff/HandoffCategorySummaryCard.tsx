@@ -5,15 +5,13 @@
  * 現場の傾向を一目で把握できるようにする
  */
 
-import {
-    Psychology as BehaviorIcon,
-    People as FamilyIcon,
-    Star as GoodIcon,
-    Favorite as HealthIcon,
-    Warning as IncidentIcon,
-    MoreHoriz as OtherIcon,
-    Lightbulb as SupportIcon,
-} from '@mui/icons-material';
+import BehaviorIcon from '@mui/icons-material/Psychology';
+import FamilyIcon from '@mui/icons-material/People';
+import GoodIcon from '@mui/icons-material/Star';
+import HealthIcon from '@mui/icons-material/Favorite';
+import IncidentIcon from '@mui/icons-material/Warning';
+import OtherIcon from '@mui/icons-material/MoreHoriz';
+import SupportIcon from '@mui/icons-material/Lightbulb';
 import {
     Box,
     Card,

@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useUsers } from '@/features/users/useUsers';
 import { useStaff } from '@/features/staff/store';
@@ -8,6 +8,12 @@ import { useMonitoringMeetingRepository } from '@/features/monitoring/data/useMo
 import { useRegulatoryFindingsRealData } from './hooks/useRegulatoryFindingsRealData';
 import { useSevereAddonRealData } from './hooks/useSevereAddonRealData';
 import { _resetAddonFindingCounter, buildSevereAddonFindings } from '@/domain/regulatory/severeAddonFindings';
+
+type RegulatoryUsersArg = Parameters<typeof useRegulatoryFindingsRealData>[0];
+type RegulatoryStaffArg = Parameters<typeof useRegulatoryFindingsRealData>[1];
+
+const EMPTY_USERS: RegulatoryUsersArg = [];
+const EMPTY_STAFF: RegulatoryStaffArg = [];
 
 interface ComplianceBadgeContextValue {
   totalCount: number;
@@ -19,17 +25,20 @@ const ComplianceBadgeContext = createContext<ComplianceBadgeContextValue | null>
 const ComplianceBadgeLoader: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { data: users, status: usersStatus, error: usersError } = useUsers({ selectMode: 'full' });
   const { staff, isLoading: staffLoading, error: staffError } = useStaff();
-  
+
+  const stableUsers = users ?? EMPTY_USERS;
+  const stableStaff = staff ?? EMPTY_STAFF;
+
   const planningSheetRepo = usePlanningSheetRepositories();
   const procedureRecordRepo = useProcedureRecordRepository();
   const monitoringMeetingRepo = useMonitoringMeetingRepository();
-  
+
   const dataLoading = usersStatus === 'loading' || staffLoading;
   const dataError = usersError ? (usersError instanceof Error ? usersError : new Error(String(usersError))) : staffError;
 
   const { findings: regularFindings, isLoading: findingsLoading } = useRegulatoryFindingsRealData(
-    users || [],
-    staff || [],
+    stableUsers,
+    stableStaff,
     dataLoading,
     dataError,
     planningSheetRepo,
@@ -40,8 +49,8 @@ const ComplianceBadgeLoader: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const { input: addonInput, isLoading: addonLoading } = useSevereAddonRealData(
-    users || [],
-    staff || [],
+    stableUsers,
+    stableStaff,
     dataLoading,
     dataError,
     planningSheetRepo,
@@ -76,13 +85,45 @@ const ComplianceBadgeLoader: React.FC<{ children: React.ReactNode }> = ({ childr
 export const ComplianceBadgeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const location = useLocation();
   const isKiosk = location.pathname.startsWith('/kiosk');
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (isKiosk) {
+      setReady(false);
+      return;
+    }
+
+    let cancelled = false;
+    const activate = () => {
+      if (!cancelled) setReady(true);
+    };
+
+    const idleWindow = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+
+    if (typeof idleWindow.requestIdleCallback === 'function') {
+      const idleId = idleWindow.requestIdleCallback(activate, { timeout: 2500 });
+      return () => {
+        cancelled = true;
+        idleWindow.cancelIdleCallback?.(idleId);
+      };
+    }
+
+    const timerId = window.setTimeout(activate, 1500);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timerId);
+    };
+  }, [isKiosk]);
 
   const emptyValue = useMemo(() => ({
     totalCount: 0,
     isLoading: false,
   }), []);
 
-  if (isKiosk) {
+  if (isKiosk || !ready) {
     return (
       <ComplianceBadgeContext.Provider value={emptyValue}>
         {children}

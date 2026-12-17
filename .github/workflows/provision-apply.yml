@@ -30,6 +30,10 @@ on:
       - 'provision/**'
       - 'scripts/provision-spo.ps1'
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   provision-apply:
     # PRの場合は 'apply' ラベルが必須。手動 dispatch は常にOK。

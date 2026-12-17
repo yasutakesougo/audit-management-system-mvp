@@ -1,6 +1,5 @@
 // official-forms — バレルエクスポート
 
-export { generateSeikatsuKaigoExcel } from './generateSeikatsuKaigoExcel';
 export type { SeikatsuKaigoSheetInput, SeikatsuKaigoSheetOutput } from './generateSeikatsuKaigoExcel';
 
 export { uploadToSharePointLibrary } from './uploadToSharePoint';

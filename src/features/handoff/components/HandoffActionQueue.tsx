@@ -26,10 +26,8 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import {
-  CheckCircle as DoneIcon,
-  OpenInNew as OpenIcon,
-} from '@mui/icons-material';
+import DoneIcon from '@mui/icons-material/CheckCircle';
+import OpenIcon from '@mui/icons-material/OpenInNew';
 import type { HandoffPriorityGroup } from '../domain/groupHandoffsByPriority';
 import type { HandoffRecord } from '../handoffTypes';
 import { getSeverityColor } from '../handoffConstants';

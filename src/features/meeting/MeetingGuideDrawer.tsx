@@ -1,8 +1,6 @@
 import { HYDRATION_FEATURES, estimatePayloadSize, startFeatureSpan } from '@/hydration/features';
-import {
-    Close as CloseIcon,
-    ListAlt as ListAltIcon,
-} from '@mui/icons-material';
+import CloseIcon from '@mui/icons-material/Close';
+import ListAltIcon from '@mui/icons-material/ListAlt';
 import {
     Box,
     Button,

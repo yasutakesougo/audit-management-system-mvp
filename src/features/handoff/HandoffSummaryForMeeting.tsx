@@ -5,7 +5,7 @@
  * タイムラインへの導線を提供する軽量コンポーネント
  */
 
-import { AccessTime as AccessTimeIcon } from '@mui/icons-material';
+import AccessTimeIcon from '@mui/icons-material/AccessTime';
 import {
     Button,
     Card,
@@ -16,7 +16,7 @@ import {
     Stack,
     Typography,
 } from '@mui/material';
-import { GavelOutlined as GavelIcon } from '@mui/icons-material';
+import GavelIcon from '@mui/icons-material/GavelOutlined';
 import { type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { buildHandoffTimelineUrl } from '@/app/links/navigationLinks';

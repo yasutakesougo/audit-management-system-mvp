@@ -1,8 +1,8 @@
 import type { Schedule } from '@/lib/mappers';
 import type { Staff } from '@/types';
 import { isBefore, isAfter } from 'date-fns';
-import type { TimelineResource, TimelineEvent } from '../useOperationHubData';
-import { CATEGORY_COLORS, ACCENT_FALLBACK, parseIso } from '../useOperationHubData';
+import type { TimelineResource, TimelineEvent } from './timelineTypes';
+import { CATEGORY_COLORS, ACCENT_FALLBACK, parseIso } from './timelineTypes';
 import { classifyEmployment, resolveGroupLabel } from './groupingLogic';
 
 const clampToDate = (value: Date, dayStart: Date, dayEnd: Date): Date => {

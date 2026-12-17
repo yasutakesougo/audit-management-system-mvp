@@ -32,7 +32,11 @@ vi.mock('../theme', () => ({ ThemeRoot: ({ children }: React.PropsWithChildren) 
 vi.mock('@/features/demo/DemoProcedureSeeder', () => ({ DemoProcedureSeeder: () => null }));
 vi.mock('@/components/WriteDisabledBanner', () => ({ WriteDisabledBanner: () => null }));
 vi.mock('@/components/dev/DataLayerStatusBanner', () => ({ DataLayerStatusBanner: () => null }));
-vi.mock('@/features/staff/attendance/persist', () => ({ hydrateStaffAttendanceFromStorage: vi.fn(), saveStaffAttendanceToStorage: vi.fn() }));
+vi.mock('@/features/staff/attendance/persist', () => ({
+  hydrateStaffAttendanceFromStorage: vi.fn(),
+  saveStaffAttendanceToStorage: vi.fn(),
+  subscribeStaffAttendancePersistence: vi.fn(() => vi.fn()),
+}));
 
 import App from '@/App';
 import { router } from '../router';
