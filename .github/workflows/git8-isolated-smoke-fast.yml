@@ -1,252 +1,41 @@
-name: Verify isolated Smoke stored aggregate
+name: Verify PR Preflight browser isolation
 'on':
   push:
     branches:
     - verify/git8-prefetch-hud-20261216
 permissions:
   contents: read
-env:
-  CI: true
-  NODE_ENV: test
-  SOURCE_HEAD_SHA: 0a235f5f31ce3bfd37946aa5f679b8adec06d747
-  VITE_E2E: '1'
-  VITE_E2E_MSAL_MOCK: '1'
-  VITE_E2E_FORCE_SCHEDULES_WRITE: '1'
-  VITE_SKIP_LOGIN: '1'
-  VITE_SKIP_SHAREPOINT: '1'
-  VITE_DEMO_MODE: '1'
-  VITE_DEV_HARNESS: '1'
-  VITE_SCHEDULES_TZ: Asia/Tokyo
-  VITE_FEATURE_SCHEDULES: '1'
-  VITE_MSAL_CLIENT_ID: dummy-client-id
-  VITE_MSAL_TENANT_ID: dummy-tenant-id
 jobs:
-  e2e-smoke:
-    name: E2E Smoke (Chromium)
+  e2e:
+    name: E2E (Playwright, opt-in)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 45
     permissions:
       contents: read
     env:
-      E2E_SAVE_MODE: mock
-      VITE_DEMO_MODE: '1'
-      VITE_SKIP_SHAREPOINT: '1'
-      VITE_SCHEDULES_TZ: Asia/Tokyo
+      BROWSER_CI_PROFILE: preflight
     steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+    - uses: actions/checkout@v4
       with:
-        ref: 0a235f5f31ce3bfd37946aa5f679b8adec06d747
+        ref: e95ebf29a0337a47e00fcdb19e7824ccbc1f91eb
         persist-credentials: false
-    - name: Confirm pinned source
-      run: |-
-        test "$(git rev-parse HEAD)" = '0a235f5f31ce3bfd37946aa5f679b8adec06d747'
-        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-    - name: Print E2E env
-      run: |
-        echo "E2E_SAVE_MODE=$E2E_SAVE_MODE"
-        echo "VITE_DEMO_MODE=$VITE_DEMO_MODE"
-        echo "VITE_SKIP_SHAREPOINT=$VITE_SKIP_SHAREPOINT"
-        echo "VITE_SCHEDULES_TZ=$VITE_SCHEDULES_TZ"
-    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+    - name: Confirm pinned candidate
+      run: 'test "$(git rev-parse HEAD)" = ''e95ebf29a0337a47e00fcdb19e7824ccbc1f91eb'' || exit 1
+
+        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''e95ebf29a0337a47e00fcdb19e7824ccbc1f91eb'' "$GITHUB_WORKFLOW_SHA"
+        "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"'
+    - uses: actions/setup-node@v4
       with:
-        node-version: 24
+        node-version: '24'
+        cache: npm
     - run: npm ci
-    - name: Get Playwright version
-      id: playwright-version
-      run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
-    - name: Playwright install (preview server)
-      id: playwright-install
-      timeout-minutes: 8
-      continue-on-error: true
-      run: npx playwright install --with-deps chromium
+    - run: npx playwright install --with-deps
+      name: Install Playwright browsers
     - name: Verify isolated browser network
       run: bash scripts/ci/browser-step-isolated.sh setup
-    - name: Build (preview server)
-      shell: bash scripts/ci/browser-step-isolated.sh run {0}
-      env:
-        NODE_ENV: production
-        VITE_E2E: '1'
-        VITE_E2E_MSAL_MOCK: '1'
-        VITE_FEATURE_SCHEDULES: '1'
-        VITE_SKIP_LOGIN: '1'
-        VITE_SKIP_SHAREPOINT: '1'
-        VITE_DEMO_MODE: '1'
-      run: |
-        umask 077
-        exec >"$(mktemp)" 2>&1
-        npm run build -- --config vite.ci-loopback.config.ts
-        node scripts/ci/browser-runtime-ci.mjs dist dist
-    - name: Start preview server
-      shell: bash scripts/ci/browser-step-isolated.sh run {0}
-      run: |
-        umask 077
-        exec >"$(mktemp)" 2>&1
-        nohup npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-smoke-preview.log 2>&1 </dev/null &
-    - name: Wait for preview server
-      shell: bash scripts/ci/browser-step-isolated.sh run {0}
-      run: |-
-        umask 077
-        exec >"$(mktemp)" 2>&1
-        npx wait-on http://127.0.0.1:5173 --timeout 60000
-    - name: Verify server is responding
-      shell: bash scripts/ci/browser-step-isolated.sh run {0}
-      run: |-
-        umask 077
-        exec >"$(mktemp)" 2>&1
-        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
-    - name: E2E router + nav smoke (chromium + smoke)
-      shell: bash scripts/ci/browser-step-isolated.sh run {0}
-      id: smoke_core
-      env:
-        TZ: Asia/Tokyo
-        PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
-        PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
-        PLAYWRIGHT_SKIP_BUILD: '1'
-        PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
-        VITE_E2E: '1'
-        VITE_E2E_MSAL_MOCK: '1'
-        VITE_SKIP_LOGIN: '1'
-        VITE_SKIP_SHAREPOINT: '1'
-        E2E_SAVE_MODE: mock
-        VITE_SCHEDULES_TZ: Asia/Tokyo
-        PLAYWRIGHT_JUNIT_OUTPUT: test-results/junit-e2e-smoke-core.xml
-      run: |
-        umask 077
-        exec >"$(mktemp)" 2>&1
-        echo "=== E2E flags ==="
-        echo "VITE_E2E=$VITE_E2E"
-        echo "VITE_E2E_MSAL_MOCK=$VITE_E2E_MSAL_MOCK"
-        echo "VITE_SKIP_LOGIN=$VITE_SKIP_LOGIN"
-        echo "=== Tooling ==="
-        node -v
-        npx playwright --version
-        echo "=== Run Core Smoke ==="
-        npm run e2e:smoke:router-nav
-      continue-on-error: true
-    - name: E2E all smoke tests
-      shell: bash scripts/ci/browser-step-isolated.sh run {0}
-      id: smoke_all
-      if: github.event_name != 'pull_request'
-      env:
-        TZ: Asia/Tokyo
-        PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
-        PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
-        PLAYWRIGHT_SKIP_BUILD: '1'
-        PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
-        VITE_E2E: '1'
-        VITE_E2E_MSAL_MOCK: '1'
-        VITE_SKIP_LOGIN: '1'
-        VITE_SKIP_SHAREPOINT: '1'
-        E2E_SAVE_MODE: mock
-        VITE_SCHEDULES_TZ: Asia/Tokyo
-        VITE_FEATURE_SCHEDULES: '1'
-        PLAYWRIGHT_JUNIT_OUTPUT: test-results/junit-e2e-smoke-all.xml
-      run: |
-        umask 077
-        exec >"$(mktemp)" 2>&1
-        export PLAYWRIGHT_JSON_OUTPUT_NAME="$PWD/test-results/results.json"
-        rm -f "$PLAYWRIGHT_JSON_OUTPUT_NAME"
-        npx playwright test \
-          --config=playwright.smoke.config.ts \
-          --project=smoke \
-          --reporter=list,junit,json \
-          --retries=1
-      continue-on-error: true
-    - name: Verify fresh Smoke metrics input
-      if: always()
-      run: |
-        if [[ ! -s test-results/results.json ]]; then
-          echo 'SMOKE_JSON_MISSING'
-          exit 1
-        fi
-        node --input-type=module <<'NODE'
-        import {readFileSync} from 'node:fs';
-        try {
-          const report=JSON.parse(readFileSync('test-results/results.json','utf8'));
-          if (!Array.isArray(report.suites)||!report.suites.length) throw Error();
-          console.log('SMOKE_JSON_PRESENT');
-        } catch {
-          console.log('SMOKE_JSON_INVALID');
-          process.exitCode=1;
-        }
-        NODE
+    - name: Playwright E2E (isolated)
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/preflight-browser-test.sh
     - name: Clean isolated browser network
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
-    - name: Generate smoke test summary
-      if: always()
-      run: |
-        echo "## Smoke Test Results" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
-        echo "**Core Smoke Tests:** ${{ steps.smoke_core.outcome }}" >> $GITHUB_STEP_SUMMARY
-        echo "**All Smoke Tests:** ${{ steps.smoke_all.outcome }}" >> $GITHUB_STEP_SUMMARY
-        echo "" >> $GITHUB_STEP_SUMMARY
 
-        # Parse JUnit reports if available
-        if [ -f "test-results/junit-e2e-smoke-all.xml" ]; then
-          tests=$(grep -o 'tests="[0-9]*"' test-results/junit-e2e-smoke-all.xml | head -1 | grep -o '[0-9]*' || echo "0")
-          failures=$(grep -o 'failures="[0-9]*"' test-results/junit-e2e-smoke-all.xml | head -1 | grep -o '[0-9]*' || echo "0")
-          echo "**Total Smoke Tests:** ${tests}" >> $GITHUB_STEP_SUMMARY
-          echo "**Failures:** ${failures}" >> $GITHUB_STEP_SUMMARY
-        fi
-    - name: Detect flaky smoke tests
-      if: always()
-      run: "echo \"## Flaky Test Detection (Smoke)\" >> $GITHUB_STEP_SUMMARY\necho \"\" >> $GITHUB_STEP_SUMMARY\n\nif [ -d \"test-results\" ]; then\n  retried=$(find test-results -name \"*-retry*\" -type d | wc -l)\n  if [ \"$retried\" -gt 0 ]; then\n    echo \"\u26A0\uFE0F **$retried smoke test(s) required retry**\" >> $GITHUB_STEP_SUMMARY\n    echo \"\" >> $GITHUB_STEP_SUMMARY\n  else\n    echo \"\u2705 No retries - all smoke tests stable\" >> $GITHUB_STEP_SUMMARY\n  fi\nfi\n"
-    - name: Extract stability metrics
-      if: always()
-      env:
-        SMOKE_CORE: ${{ steps.smoke_core.outcome }}
-        SMOKE_ALL: ${{ steps.smoke_all.outcome }}
-      run: |
-        rm -f stability-metrics.json
-        env -u GITHUB_STEP_SUMMARY node scripts/ops/extractStabilityMetrics.mjs test-results/results.json >/dev/null 2>&1 || rm -f stability-metrics.json
-        node scripts/ci/safe-browser-evidence.mjs smoke
-      continue-on-error: true
-    - name: Upload stability metrics
-      if: always()
-      uses: actions/upload-artifact@v4
-      with:
-        name: stability-metrics-${{ github.run_number }}
-        path: ${{ runner.temp }}/stability-metrics.json
-        retention-days: 90
-        if-no-files-found: ignore
-    - name: Fail job if smoke tests failed
-      if: steps.smoke_core.outcome == 'failure' || steps.smoke_all.outcome == 'failure'
-      run: exit 1
-  stored-smoke-audit:
-    name: Verify stored Smoke aggregate
-    runs-on: ubuntu-24.04
-    if: always()
-    needs: [e2e-smoke]
-    permissions:
-      contents: read
-      actions: read
-    steps:
-    - uses: actions/download-artifact@v4
-      with:
-        name: stability-metrics-${{ github.run_number }}
-        path: stored-smoke
-    - name: Validate stored Smoke aggregate
-      run: |
-        node --input-type=module <<'NODE'
-        import {readdirSync,readFileSync,lstatSync} from 'node:fs';
-        const outcomes=new Set(['success','failure','cancelled','skipped','not_run']);
-        const exact=(o,k)=>o&&Object.keys(o).sort().join(',')===[...k].sort().join(',');
-        const count=v=>Number.isSafeInteger(v)&&v>=0;
-        const check=(o,k)=>exact(o,k)&&k.every(x=>count(o[x]));
-        try {
-          const p='stored-smoke/stability-metrics.json';
-          if (readdirSync('stored-smoke').join()!=='stability-metrics.json'||!lstatSync(p).isFile()||lstatSync(p).size>8192) throw Error();
-          const v=JSON.parse(readFileSync(p,'utf8'));
-          if (!exact(v,['evidence','outcomes','playwright','codeHealth','exitCriteria'])||v.evidence!=='available') throw Error();
-          if (!exact(v.outcomes,['core','all'])||!Object.values(v.outcomes).every(s=>outcomes.has(s))) throw Error();
-          const nums=['total','passed','failed','flaky','skipped','timedOut'];
-          if (!exact(v.playwright,[...nums,'flakyRate'])||!nums.every(k=>count(v.playwright[k]))||v.playwright.passed<1||v.playwright.total<1||!Number.isFinite(v.playwright.flakyRate)||v.playwright.flakyRate<0||v.playwright.flakyRate>100) throw Error();
-          if (!exact(v.codeHealth,['waitForTimeout','skippedTests','absoluteAssertions'])||!check(v.codeHealth.waitForTimeout,['total'])||!check(v.codeHealth.skippedTests,['total'])||!check(v.codeHealth.absoluteAssertions,['total','risky'])) throw Error();
-          if (!exact(v.exitCriteria,['allMet','flakyRateLt5','skippedTestsEq0','waitForTimeoutLe10'])||!Object.values(v.exitCriteria).every(x=>typeof x==='boolean')) throw Error();
-          console.log('STORED_SMOKE_PASS '+JSON.stringify({total:v.playwright.total,passed:v.playwright.passed,failed:v.playwright.failed,skipped:v.playwright.skipped,flaky:v.playwright.flaky,outcomes:v.outcomes}));
-        } catch {
-          console.error('STORED_SMOKE_AGGREGATE_UNVERIFIED');
-          process.exitCode=1;
-        }
-        NODE
