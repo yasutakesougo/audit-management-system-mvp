@@ -1,4 +1,4 @@
-name: Verify isolated Preflight live-diagnostic partition
+name: Diagnose one isolated schedule flag test
 'on':
   push:
     branches:
@@ -6,25 +6,24 @@ name: Verify isolated Preflight live-diagnostic partition
 permissions:
   contents: read
 jobs:
-  e2e-2:
-    name: Preflight isolated 2/8
+  e2e:
+    name: Isolated schedule flag diagnostic
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     permissions:
       contents: read
     env:
       BROWSER_CI_PROFILE: preflight
-      PREFLIGHT_SHARD: 2/8
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: e38777a65305267c558b8b692f3c7296746506f6
+        ref: 5ef17f4beae68ded476525e1bffb6dc4feaad297
         persist-credentials: false
     - name: Confirm pinned candidate
-      run: 'test "$(git rev-parse HEAD)" = ''e38777a65305267c558b8b692f3c7296746506f6''
+      run: 'test "$(git rev-parse HEAD)" = ''5ef17f4beae68ded476525e1bffb6dc4feaad297''
         || exit 1
 
-        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''e38777a65305267c558b8b692f3c7296746506f6''
+        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''5ef17f4beae68ded476525e1bffb6dc4feaad297''
         "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"'
     - uses: actions/setup-node@v4
       with:
@@ -36,8 +35,7 @@ jobs:
     - name: Verify isolated browser network
       run: bash scripts/ci/browser-step-isolated.sh setup
     - name: Playwright E2E (isolated)
-      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/preflight-browser-test.sh
-      id: evidence
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/preflight-schedule-probe.sh
     - name: Clean isolated browser network
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
