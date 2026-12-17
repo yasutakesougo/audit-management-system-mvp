@@ -1,4 +1,4 @@
-name: Isolated browser workflow verification
+name: Isolated Deep and nurse verification
 'on':
   push:
     branches:
@@ -35,6 +35,18 @@ jobs:
           demo_mode: '1'
           data_provider: memory
           feature_users_sp: '1'
+          side: baseline
+        - lane: general
+          runtime_mode: demo-memory
+          preview_env: e2e-deep-general
+          timezone: Asia/Tokyo
+          artifact_suffix: general
+          skip_sharepoint: '1'
+          force_sharepoint: '0'
+          demo_mode: '1'
+          data_provider: memory
+          feature_users_sp: '1'
+          side: candidate
         - lane: sp-stub
           runtime_mode: sp-stub
           preview_env: e2e-deep-sp-stub
@@ -45,6 +57,18 @@ jobs:
           demo_mode: '0'
           data_provider: sharepoint
           feature_users_sp: '1'
+          side: baseline
+        - lane: sp-stub
+          runtime_mode: sp-stub
+          preview_env: e2e-deep-sp-stub
+          timezone: Asia/Tokyo
+          artifact_suffix: sp-stub
+          skip_sharepoint: '0'
+          force_sharepoint: '1'
+          demo_mode: '0'
+          data_provider: sharepoint
+          feature_users_sp: '1'
+          side: candidate
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
@@ -54,6 +78,20 @@ jobs:
       run: |-
         test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
         printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Stage pinned comparison inputs
+      env:
+        COMPARE_SIDE: ${{ matrix.side }}
+      run: "set -euo pipefail\nmkdir -p .ci-local\ncat > .ci-local/deep-comparison.mjs <<'DEEP_COMPARATOR'\nimport { createHash } from 'node:crypto';\nimport { readFileSync } from 'node:fs';\nimport { posix } from 'node:path';\n\nconst digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');\nconst idPattern = /^[a-f0-9]{64}$/;\n\nexport function summarize(report) {\n  const selected = new Set(), failed = new Set();\n  const counts = { expected:0, unexpected:0, flaky:0, skipped:0 };\n  function walk(suite, groups) {\n    if (typeof suite.title !== 'string') throw Error();\n    const titles = groups.concat(suite.title);\n    for (const spec of suite.specs ?? []) {\n      const rawPath = spec.file;\n      if (typeof rawPath !== 'string' || typeof spec.title !== 'string') throw Error();\n      const file = posix.normalize(rawPath.replaceAll('\\\\', '/'));\n      if (posix.isAbsolute(file) || file.startsWith('../') || /^[A-Za-z]:/.test(file) || file === '.' || file\
+        \ === '..') throw Error();\n      for (const test of spec.tests ?? []) {\n        if (typeof test.projectName !== 'string' || !Object.hasOwn(counts, test.status)) throw Error();\n        const id = digest([file, test.projectName, ...(titles[0] === rawPath || titles[0] === file ? titles.slice(1) : titles), spec.title]);\n        if (selected.has(id)) throw Error();\n        selected.add(id);\n        counts[test.status]++;\n        if (test.status === 'unexpected') failed.add(id);\n      }\n    }\n    for (const child of suite.suites ?? []) walk(child,titles);\n  }\n  for (const suite of report.suites) walk(suite,[]);\n  if (!selected.size || report.errors?.length) throw Error();\n  for (const [key, count] of Object.entries(counts)) if (report.stats?.[key] !== count) throw Error();\n  return { selectionDigest:digest([...selected].sort()), selected:selected.size, ...counts, failureIds:[...failed].sort() };\n}\n\nexport function compare(base, candidate) {\n  for (const s of [base,candidate])\
+        \ {\n    if (!idPattern.test(s.selectionDigest) || !Number.isSafeInteger(s.selected) || s.selected < 1 || !Array.isArray(s.failureIds) ||\n        s.failureIds.length !== s.unexpected || s.failureIds.some(id => !idPattern.test(id)) ||\n        new Set(s.failureIds).size !== s.failureIds.length) throw Error();\n  }\n  if (base.selectionDigest !== candidate.selectionDigest || base.selected !== candidate.selected) return { classification:'selection_mismatch', baselineSelected:base.selected, candidateSelected:candidate.selected };\n  return { classification:'comparable', shared:candidate.failureIds.filter(id=>base.failureIds.includes(id)), candidateOnly:candidate.failureIds.filter(id=>!base.failureIds.includes(id)), baselineOnly:base.failureIds.filter(id=>!candidate.failureIds.includes(id)), baselineSkipped:base.skipped, candidateSkipped:candidate.skipped, baselineFlaky:base.flaky, candidateFlaky:candidate.flaky };\n}\n\nconst [mode, ...files] = process.argv.slice(2);\nif (mode) {\n\
+        \  try {\n    const read = file => JSON.parse(readFileSync(file,'utf8'));\n    const data = mode==='summarize' && files.length===1 ? summarize(read(files[0])) :\n      mode==='compare' && files.length===2 ? compare(summarize(read(files[0])), summarize(read(files[1]))) : null;\n    if (!data) throw Error();\n    console.log('DEEP_COMPARISON '+JSON.stringify(data));\n    if (data.classification === 'selection_mismatch') process.exitCode=2;\n  } catch {\n    console.log('DEEP_COMPARISON_UNAVAILABLE');\n    process.exitCode=2;\n  }\n}\nDEEP_COMPARATOR\ncase \"$COMPARE_SIDE\" in\nbaseline)\ncat > tests/e2e/prefetch.navshell.spec.ts <<'BASELINE_0'\nimport type { Page } from '@playwright/test';\nimport { expect, test } from '@playwright/test';\n\nimport { prepareHydrationApp } from './_helpers/hydrationHud';\n\nconst readPrefetchSpans = async (page: Page) =>\n  page.evaluate(() => {\n    const target = window as typeof window & {\n      __PREFETCH_HUD__?: { spans?: Array<{ key: string;\
+        \ source: string; meta?: Record<string, string> }> };\n    };\n    return target.__PREFETCH_HUD__?.spans ?? [];\n  });\n\nasync function ensureHudVisible(page: Page) {\n  const hud = page.getByTestId('prefetch-hud');\n  const hudToggle = page.getByTestId('prefetch-hud-toggle');\n  const [hudCount, toggleCount] = await Promise.all([hud.count(), hudToggle.count()]);\n\n  if (hudCount === 0 && toggleCount === 0) {\n    test.skip(true, 'Prefetch HUD devtools are disabled in this environment');\n  }\n\n  if (hudCount === 0 && toggleCount > 0) {\n    await hudToggle.click();\n  }\n\n  await expect(hud).toBeVisible();\n  return hud;\n}\n\ntest.describe('Prefetch nav shell intents', () => {\n  test.beforeEach(async ({ page }) => {\n    await prepareHydrationApp(page);\n    await page.goto('/', { waitUntil: 'domcontentloaded' });\n  });\n\n  test('hover and keyboard navigation are captured in the HUD', async ({ page }) => {\n    const hud = await ensureHudVisible(page);\n\n    const schedulesLink\
+        \ = page.getByTestId('nav-schedules');\n    await expect(schedulesLink).toBeVisible();\n    await schedulesLink.hover();\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'route:schedules:week' && span.source === 'hover');\n    }).toBe(true);\n\n    await expect(hud).toContainText('route:schedules:week');\n    await expect(hud).toContainText('intent:hover');\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:forms' && span.source === 'hover');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:overlay' && span.source === 'hover');\n    }).toBe(true);\n    await expect(hud).toContainText('mui:forms');\n    await expect(hud).toContainText('mui:overlay');\n\n    const dashboardLink = page.getByTestId('nav-dashboard');\n\
+        \    await expect(dashboardLink).toBeVisible();\n    await dashboardLink.hover();\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'route:dashboard' && span.source === 'hover' && span.meta?.label === '\u904B\u55B6\u72B6\u6CC1');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:data' && span.source === 'hover' && span.meta?.label === '\u904B\u55B6\u72B6\u6CC1');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:feedback' && span.source === 'hover' && span.meta?.label === '\u904B\u55B6\u72B6\u6CC1');\n    }).toBe(true);\n    await expect(hud).toContainText('mui:data');\n    await expect(hud).toContainText('mui:feedback');\n\n    const adminLink = page.getByTestId('nav-admin');\n\
+        \    await expect(adminLink).toBeVisible();\n    await adminLink.hover();\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'route:admin:templates' && span.source === 'hover' && span.meta?.label === '\u8A2D\u5B9A\u7BA1\u7406');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:forms' && span.source === 'hover' && span.meta?.label === '\u8A2D\u5B9A\u7BA1\u7406');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:overlay' && span.source === 'hover' && span.meta?.label === '\u8A2D\u5B9A\u7BA1\u7406');\n    }).toBe(true);\n\n    const auditLink = page.getByTestId('nav-audit');\n    await expect(auditLink).toBeVisible();\n    await auditLink.focus();\n    await page.waitForTimeout(200);\n\
+        \    await page.keyboard.press('Enter');\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      const span = spans.find((item) => item.key === 'route:audit');\n      return span?.source === 'kbd' && span?.meta && span.meta['intent'] === 'kbd';\n    }).toBe(true);\n\n    await expect(hud).toContainText('route:audit');\n  });\n});\nBASELINE_0\ncat > tests/e2e/prefetch.viewport.spec.ts <<'BASELINE_1'\nimport { expect, test } from '@playwright/test';\nimport type { Page } from '@playwright/test';\n\nimport { prepareHydrationApp } from './_helpers/hydrationHud';\n\nconst readSpanCount = (page: Page, key: string, source: string) =>\n  page.evaluate(({ key: targetKey, source: targetSource }) => {\n    const target = window as typeof window & { __PREFETCH_HUD__?: { spans?: Array<{ key: string; source: string }> } };\n    const spans = target.__PREFETCH_HUD__?.spans ?? [];\n    return spans.filter((span) => span.key === targetKey && span.source ===\
+        \ targetSource).length;\n  }, { key, source });\n\nasync function ensureHudVisible(page: Page) {\n  const hud = page.getByTestId('prefetch-hud');\n  const hudToggle = page.getByTestId('prefetch-hud-toggle');\n  const [hudCount, toggleCount] = await Promise.all([hud.count(), hudToggle.count()]);\n\n  if (hudCount === 0 && toggleCount === 0) {\n    test.skip(true, 'Prefetch HUD devtools are disabled in this environment');\n  }\n\n  if (hudCount === 0 && toggleCount > 0) {\n    await hudToggle.click();\n  }\n\n  await expect(hud).toBeVisible();\n  return hud;\n}\n\ntest.describe('Prefetch viewport tracking', () => {\n  test.beforeEach(async ({ page }) => {\n    await prepareHydrationApp(page);\n    await page.goto('/', { waitUntil: 'domcontentloaded' });\n  });\n\n  test('captures a single viewport intent per nav item', async ({ page }) => {\n    const hud = await ensureHudVisible(page);\n\n    await expect\n      .poll(async () => readSpanCount(page, 'route:admin:templates', 'viewport'))\n\
+        \      .toBeGreaterThan(0);\n\n    const initialCount = await readSpanCount(page, 'route:admin:templates', 'viewport');\n\n    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));\n    await page.waitForTimeout(200);\n    await page.evaluate(() => window.scrollTo(0, 0));\n    await page.waitForTimeout(200);\n\n    const afterScrollCount = await readSpanCount(page, 'route:admin:templates', 'viewport');\n    expect(afterScrollCount).toBe(initialCount);\n\n    await expect(hud).toContainText('route:admin:templates');\n    await expect(hud).toContainText('intent:viewport');\n  });\n});\nBASELINE_1\nprintf '%s\\n' 'DEEP_BASELINE_OVERLAY main=c79ea5b13e84f989d126c5c0e759841444ef9326 harness=676773ae5fae47eed95fbebb78149a994e2a5908 paths=2'\n;;\ncandidate) ;;\n*) exit 1;;\nesac\nprintf 'DEEP_ENV image=%s version=%s\\n' \"${ImageOS:-unknown}\" \"${ImageVersion:-unknown}\"\n"
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with:
         node-version: 24
@@ -225,86 +263,20 @@ jobs:
           --retries=2
         ISOLATED_STEP
         raw="$(mktemp)"
-        trap 'rm -f "$script" "$raw"' EXIT
+        trap 'rm -f "$script" "$raw" test-results/results.json' EXIT
+        rm -f test-results/results.json
         rc=0
         bash scripts/ci/browser-step-isolated.sh run "$script" >"$raw" 2>&1 || rc=$?
-        node --input-type=module <<'DIAG'
-        import { readFileSync } from 'node:fs';
-        try {
-          const stats=JSON.parse(readFileSync('test-results/results.json','utf8')).stats;
-          const counts={};
-          for (const key of ['expected','unexpected','flaky','skipped']) {
-            if (!Number.isSafeInteger(stats[key]) || stats[key]<0) throw Error('bad count');
-            counts[key]=stats[key];
-          }
-          console.log('DEEP_RESULT '+JSON.stringify(counts));
-        } catch { console.log('DEEP_RESULT_UNAVAILABLE'); }
-        DIAG
+        if ! summary="$(node .ci-local/deep-comparison.mjs summarize test-results/results.json)"; then
+          echo DEEP_COMPARISON_UNAVAILABLE
+          exit 2
+        fi
+        printf '%s\n' "$summary"
         exit "$rc"
     - name: Remove isolated namespace
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
-  csp:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
-        persist-credentials: false
-    - name: Verify exact candidate
-      run: |-
-        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-      with:
-        node-version: 24
-    - run: npm ci
-    - run: npx playwright install --with-deps chromium
-    - name: Verify browser network isolation
-      run: bash scripts/ci/browser-step-isolated.sh setup
-    - name: Run original CSP gate inside loopback-only namespace
-      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/csp-browser-test.sh
-    - name: Clean up browser network isolation
-      if: always()
-      run: bash scripts/ci/browser-step-isolated.sh cleanup
-  kiosk:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 55
-    env:
-      CI: true
-      VITE_E2E: '1'
-      VITE_E2E_MSAL_MOCK: '1'
-      VITE_SKIP_LOGIN: '1'
-      VITE_SKIP_SHAREPOINT: '1'
-      VITE_FORCE_DEMO: '0'
-      VITE_DEMO_MODE: '1'
-      VITE_MSAL_CLIENT_ID: e2e-mock-client-id-12345678
-      VITE_MSAL_TENANT_ID: common
-      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
-    steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with:
-        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
-        persist-credentials: false
-    - name: Verify exact candidate
-      run: |-
-        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-      with:
-        node-version: 24
-    - run: npm ci
-    - run: npx playwright install --with-deps chromium
-    - name: Verify browser network isolation
-      run: bash scripts/ci/browser-step-isolated.sh setup
-    - name: Run Kiosk E2E tests in loopback-only namespace
-      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/kiosk-browser-test.sh
-    - name: Clean up browser network isolation
-      if: always()
-      run: bash scripts/ci/browser-step-isolated.sh cleanup
+    name: Deep ${{ matrix.lane }} / ${{ matrix.side }}
   nurse:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
@@ -320,6 +292,13 @@ jobs:
       run: |-
         test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
         printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Stage dedicated synthetic nurse case
+      run: "set -euo pipefail\ncat > tests/e2e/nurse.daily-health-observation.spec.ts <<'NURSE_INPUT_0'\nimport { randomUUID } from 'node:crypto';\nimport { expect, test, type Page } from '@playwright/test';\nimport { QUEUE_STORAGE_KEY, type NurseQueueItem } from '../../src/features/nurse/state/offlineQueue';\nimport { TESTIDS } from '../../src/testids';\nimport { bootNursePage } from './_helpers/bootNursePage';\n\nconst isLoopback = (url: URL): boolean =>\n  url.hostname === 'localhost' || url.hostname === '127.0.0.1';\n\nconst readQueue = (page: Page): Promise<NurseQueueItem[]> =>\n  page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? '[]'), QUEUE_STORAGE_KEY);\n\ntest.use({ serviceWorkers: 'block' });\n\ntest('queues an observation saved from the daily health page', async ({ page, baseURL }) => {\n  if (!baseURL || !isLoopback(new URL(baseURL))) {\n    throw new Error('This synthetic observation test requires a loopback base URL');\n  }\n\n  await bootNursePage(page,\
+        \ { queueSeed: [] });\n  // Register last so non-loopback requests cannot fall through to the network.\n  await page.route((url) => !isLoopback(url), (route) => route.abort());\n  await page.routeWebSocket((url) => !isLoopback(url), (socket) => socket.close());\n\n  const userId = 'U-005'; // Synthetic in-memory users fixture.\n  const memo = `synthetic-daily-health-${randomUUID()}`;\n  await page.goto('/daily/health');\n  await expect(page).toHaveURL(/\\/daily\\/health(?:[?#]|$)/);\n\n  const userSelect = page.getByTestId(TESTIDS.NURSE_OBS_USER).getByRole('combobox');\n  await expect(userSelect).toBeEnabled({ timeout: 25_000 });\n  await userSelect.click();\n  await page.getByRole('option', { name: /^U-005(?:\\s|$)/ }).click();\n\n  await page.getByTestId(TESTIDS.NURSE_BP_INPUT_PULSE).click();\n  const keypad = page.getByRole('dialog');\n  await keypad.getByRole('button', { name: '\u30AF\u30EA\u30A2', exact: true }).click();\n  await keypad.getByRole('button', { name: '8', exact:\
+        \ true }).click();\n  await keypad.getByRole('button', { name: '1', exact: true }).click();\n  await keypad.getByRole('button', { name: '\u6C7A\u5B9A', exact: true }).click();\n\n  await page.getByTestId(TESTIDS.NURSE_MEMO_TOGGLE).click();\n  await page.getByTestId(TESTIDS.NURSE_OBS_MEMO).getByRole('textbox').fill(memo);\n  expect(await readQueue(page)).toEqual([]);\n  await page.getByTestId(TESTIDS.NURSE_OBS_SAVE).click();\n\n  await expect(page.getByTestId('toast-announcer').getByText('\u770B\u8B77\u89B3\u5BDF\u8A18\u9332\u3092\u540C\u671F\u30AD\u30E5\u30FC\u306B\u8FFD\u52A0\u3057\u307E\u3057\u305F\u3002', { exact: true }))\n    .toBeVisible();\n  await expect.poll(() => readQueue(page)).toEqual([\n    expect.objectContaining({\n      type: 'observation',\n      userId,\n      source: 'observation.form',\n      vitals: expect.objectContaining({ pulse: 81 }),\n      memo,\n    }),\n  ]);\n});\nNURSE_INPUT_0\ncat > scripts/ci/nurse-observation-browser-test.sh <<'NURSE_INPUT_1'\n\
+        #!/usr/bin/env bash\nset -euo pipefail\numask 077\n: \"${BROWSER_CI_REFERENCE:?}\"\nexport VITE_FEATURE_NURSE_UI=1\nexport PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173\nexport PLAYWRIGHT_WEB_SERVER_URL=\"$PLAYWRIGHT_BASE_URL\"\nexport PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1 PW_REUSE_SERVER=1\nscratch=\"$(mktemp -d)\"\npreview_pid=\ncleanup() {\n  if [[ -n \"$preview_pid\" ]]; then kill \"$preview_pid\" 2>/dev/null || true; fi\n  rm -rf -- \"$scratch\"\n}\ntrap cleanup EXIT\nif ! npm run build -- --config vite.ci-loopback.config.ts >\"$scratch/build.log\" 2>&1; then\n  echo 'Isolated nurse build failed.' >&2\n  exit 1\nfi\nnode scripts/ci/browser-runtime-ci.mjs dist dist\nnode_modules/.bin/vite preview --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort >\"$scratch/preview.log\" 2>&1 &\npreview_pid=$!\nnode_modules/.bin/wait-on \"$PLAYWRIGHT_BASE_URL\" --timeout 60000\nnode scripts/ci/browser-runtime-ci.mjs served \"$PLAYWRIGHT_BASE_URL\"\
+        \nrc=0\nnode_modules/.bin/playwright test tests/e2e/nurse.daily-health-observation.spec.ts --config=playwright.config.ts --project=chromium --reporter=json --retries=0 --output=\"$scratch/playwright-output\" >\"$scratch/playwright.json\" 2>\"$scratch/playwright.log\" || rc=$?\nnode scripts/ci/verify-nurse-observation-report.mjs \"$scratch/playwright.json\" \"$rc\"\nNURSE_INPUT_1\ncat > scripts/ci/verify-nurse-observation-report.mjs <<'NURSE_INPUT_2'\nimport { readFileSync } from 'node:fs';\nfunction collect(suites) {\n  return suites.flatMap(s => [\n    ...(s.specs ?? []).flatMap(spec => (spec.tests ?? []).map(test => ({ spec, test }))),\n    ...collect(s.suites ?? []),\n  ]);\n}\ntry {\n  const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));\n  const cases = collect(report.suites ?? []);\n  const count = { selected: cases.length, passed: 0, skipped: 0 };\n  for (const { test } of cases) {\n    if (test.status === 'skipped') count.skipped++;\n    if (test.expectedStatus\
+        \ === 'passed' && test.status === 'expected' &&\n        test.results?.length === 1 && test.results[0]?.status === 'passed') count.passed++;\n  }\n  console.log(JSON.stringify(count));\n  const spec = cases[0]?.spec;\n  const test = cases[0]?.test;\n  if (process.argv[3] !== '0' || (report.errors?.length ?? 0) !== 0 ||\n      !/(^|\\/)nurse\\.daily-health-observation\\.spec\\.ts$/.test(spec?.file ?? '') ||\n      spec?.title !== 'queues an observation saved from the daily health page' ||\n      test?.projectName !== 'chromium' ||\n      count.selected !== 1 || count.passed !== 1 || count.skipped !== 0 ||\n      report.stats?.expected !== 1 || report.stats?.skipped !== 0 ||\n      report.stats?.unexpected !== 0 || report.stats?.flaky !== 0) {\n    throw new Error('NURSE_OBSERVATION_NOT_PROVEN');\n  }\n} catch {\n  console.error('NURSE_OBSERVATION_NOT_PROVEN');\n  process.exitCode = 1;\n}\nNURSE_INPUT_2\n"
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with:
         node-version: 24
@@ -327,8 +306,9 @@ jobs:
     - run: npx playwright install --with-deps chromium
     - name: Verify isolated nurse browser network
       run: bash scripts/ci/browser-step-isolated.sh setup
-    - name: Run nurse smokes
-      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/nurse-smoke-isolated.sh
+    - name: Nurse observation synthetic save
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/nurse-observation-browser-test.sh
     - name: Clean up isolated nurse browser network
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
+    name: Nurse synthetic save
