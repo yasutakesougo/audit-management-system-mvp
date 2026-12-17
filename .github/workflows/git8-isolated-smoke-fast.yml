@@ -1,4 +1,4 @@
-name: Verify five isolated UI test corrections
+name: Verify two isolated product fixes
 'on':
   push:
     branches:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   e2e:
-    name: Verify five corrected isolated UI cases
+    name: Verify isolated daily form and SharePoint lane
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -17,13 +17,13 @@ jobs:
     steps:
     - uses: actions/checkout@v4
       with:
-        ref: ba24e174bf500c3960330d90e75d4fbae11a0eeb
+        ref: 520956fef269b97efd907b2baaa6437f4a4bca26
         persist-credentials: false
     - name: Confirm pinned candidate
-      run: 'test "$(git rev-parse HEAD)" = ''ba24e174bf500c3960330d90e75d4fbae11a0eeb''
+      run: 'test "$(git rev-parse HEAD)" = ''520956fef269b97efd907b2baaa6437f4a4bca26''
         || exit 1
 
-        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''ba24e174bf500c3960330d90e75d4fbae11a0eeb''
+        printf ''D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n'' ''520956fef269b97efd907b2baaa6437f4a4bca26''
         "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"'
     - uses: actions/setup-node@v4
       with:
@@ -35,7 +35,7 @@ jobs:
     - name: Verify isolated browser network
       run: bash scripts/ci/browser-step-isolated.sh setup
     - name: Playwright E2E (isolated)
-      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/preflight-followups.sh
+      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/preflight-product.sh
     - name: Clean isolated browser network
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
