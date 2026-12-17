@@ -116,7 +116,7 @@ jobs:
         if: ${{ failure() }}
         run: node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-smoke.json
       - name: Upload test coverage on failure
-        if: failure()
+        if: failure() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
         uses: actions/upload-artifact@v4
         with:
           name: vitest-coverage-${{ github.run_number }}
