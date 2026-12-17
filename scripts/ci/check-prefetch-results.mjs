@@ -11,7 +11,15 @@ const identities = [
 ];
 const states = new Set(['passed', 'failed', 'timedOut', 'skipped', 'interrupted']);
 
-export function summarizePrefetchCases(report) {
+const allowedPhases = {
+  shell: ['shell-open', 'shell-schedules-hover', 'shell-schedules-keyboard', 'shell-real-navigation', 'fixture-open',
+    'fixture-dashboard-hover', 'fixture-dashboard-bundles', 'fixture-templates-hover', 'fixture-audit-keyboard'],
+  offline: ['fixture-open', 'offline-negative', 'offline-online-positive'],
+  viewport: [],
+};
+const allowedSignals = new Set(['module-http-504', 'module-http-error', 'span-absent', 'span-pending', 'span-complete', 'span-other']);
+
+function collectCases(report) {
   const matches = new Map(identities.map(([id]) => [id, []]));
   function walk(node) {
     for (const spec of node?.specs ?? []) {
@@ -22,9 +30,26 @@ export function summarizePrefetchCases(report) {
     for (const suite of node?.suites ?? []) walk(suite);
   }
   walk(report);
-  return Object.fromEntries([...matches].map(([id, tests]) => {
+  return matches;
+}
+
+export function summarizePrefetchCases(report) {
+  return Object.fromEntries([...collectCases(report)].map(([id, tests]) => {
     const status = tests[0]?.results?.at(-1)?.status;
     return [id, tests.length === 1 && states.has(status) ? status : 'unknown'];
+  }));
+}
+
+export function summarizePrefetchPhases(report) {
+  return Object.fromEntries([...collectCases(report)].map(([id, tests]) => {
+    if (tests.length !== 1 || tests[0]?.results?.length !== 1) return [id, null];
+    const result = tests[0].results[0];
+    if (!['failed', 'timedOut', 'interrupted'].includes(result.status)) return [id, null];
+    const annotations = result.annotations ?? tests[0].annotations ?? [];
+    const phase = annotations.filter((a) => a.type === 'fast-prefetch-phase').at(-1)?.description;
+    const signals = annotations.filter((a) => a.type === 'fast-prefetch-signal' && allowedSignals.has(a.description))
+      .map((a) => a.description);
+    return [id, { phase: allowedPhases[id].includes(phase) ? phase : 'unknown', signals: [...new Set(signals)] }];
   }));
 }
 
@@ -53,15 +78,18 @@ export function validatePrefetchResults(value, exit) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   let result;
   let cases;
+  let phases;
   try {
     const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));
     result = validatePrefetchResults(report, Number(process.argv[3]));
     cases = summarizePrefetchCases(report);
+    phases = summarizePrefetchPhases(report);
   } catch {
     console.log('FAST_PREFETCH_REPORT_INVALID');
     process.exit(1);
   }
   console.log('FAST_PREFETCH ' + JSON.stringify(result));
   console.log('FAST_PREFETCH_CASES ' + JSON.stringify(cases));
+  console.log('FAST_PREFETCH_PHASES ' + JSON.stringify(phases));
   if (!result.pass) process.exit(1);
 }
