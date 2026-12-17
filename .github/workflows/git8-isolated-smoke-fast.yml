@@ -1,14 +1,85 @@
-name: Isolated Deep comparison and nurse verification
+name: Verify isolated CI artifact safety
 'on':
   push:
     branches:
     - verify/git8-prefetch-hud-20261216
 permissions:
   contents: read
+env:
+  CI: true
+  NODE_ENV: test
+  SOURCE_HEAD_SHA: 08868eb14c6f7c4892cf533e780593631fbdb023
+  VITE_E2E: '1'
+  VITE_E2E_MSAL_MOCK: '1'
+  VITE_E2E_FORCE_SCHEDULES_WRITE: '1'
+  VITE_SKIP_LOGIN: '1'
+  VITE_SKIP_SHAREPOINT: '1'
+  VITE_DEMO_MODE: '1'
+  VITE_DEV_HARNESS: '1'
+  VITE_SCHEDULES_TZ: Asia/Tokyo
+  VITE_FEATURE_SCHEDULES: '1'
+  VITE_MSAL_CLIENT_ID: dummy-client-id
+  VITE_MSAL_TENANT_ID: dummy-tenant-id
 jobs:
-  deep:
+  select-deep-lanes:
+    name: Select deep lanes
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    outputs:
+      matrix: ${{ steps.emit.outputs.matrix }}
+    steps:
+    - name: Emit lane matrix
+      id: emit
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        INPUT_LANE: ${{ inputs.lane }}
+      run: |
+        node <<'NODE'
+        const fs = require('node:fs');
+
+        const lanes = [
+          { lane: 'app-a11y', runtime_mode: 'demo', preview_env: 'e2e-deep-app-a11y', timezone: 'Asia/Tokyo', artifact_suffix: 'app-a11y', skip_sharepoint: '1', force_sharepoint: '0', demo_mode: '1', data_provider: 'memory', feature_users_sp: '0' },
+          { lane: 'fixture-memory', runtime_mode: 'demo-memory', preview_env: 'e2e-deep-fixture-memory', timezone: 'Asia/Tokyo', artifact_suffix: 'fixture-memory', skip_sharepoint: '1', force_sharepoint: '0', demo_mode: '1', data_provider: 'memory', feature_users_sp: '1' },
+          { lane: 'sp-stub', runtime_mode: 'sp-stub', preview_env: 'e2e-deep-sp-stub', timezone: 'Asia/Tokyo', artifact_suffix: 'sp-stub', skip_sharepoint: '0', force_sharepoint: '1', demo_mode: '0', data_provider: 'sharepoint', feature_users_sp: '1' },
+          { lane: 'transport-date-check', runtime_mode: 'sp-stub', preview_env: 'e2e-deep-transport-date', timezone: 'Asia/Tokyo', artifact_suffix: 'transport-date-check', skip_sharepoint: '0', force_sharepoint: '1', demo_mode: '0', data_provider: 'sharepoint', feature_users_sp: '1' },
+          { lane: 'implementation-hot', runtime_mode: 'demo', preview_env: 'e2e-deep-implementation-hot', timezone: 'Asia/Tokyo', artifact_suffix: 'implementation-hot', skip_sharepoint: '1', force_sharepoint: '0', demo_mode: '1', data_provider: 'memory', feature_users_sp: '1' },
+          { lane: 'general', runtime_mode: 'demo-memory', preview_env: 'e2e-deep-general', timezone: 'Asia/Tokyo', artifact_suffix: 'general', skip_sharepoint: '1', force_sharepoint: '0', demo_mode: '1', data_provider: 'memory', feature_users_sp: '1' },
+        ];
+
+        const eventName = process.env.EVENT_NAME || '';
+        const inputLane = process.env.INPUT_LANE || '';
+        const lane = eventName === 'workflow_dispatch' ? (inputLane || 'all') : 'all';
+        if (lane !== 'all' && lane !== 'transport-date-check') {
+          console.error(`Unsupported lane: ${lane}`);
+          process.exit(1);
+        }
+
+        const selected = lane === 'all' ? lanes : lanes.filter((item) => item.lane === lane);
+        if (selected.length !== (lane === 'all' ? lanes.length : 1)) {
+          console.error(`Expected ${lane === 'all' ? lanes.length : 1} lane(s), selected ${selected.length}`);
+          process.exit(1);
+        }
+
+        const payload = JSON.stringify({ include: selected });
+        const output = process.env.GITHUB_OUTPUT;
+        if (output) {
+          fs.appendFileSync(output, `matrix<<EOF\n${payload}\nEOF\n`);
+        } else {
+          process.stdout.write(`${payload}\n`);
+        }
+        console.error(`Selected ${selected.length} lane(s): ${selected.map((item) => item.lane).join(',')}`);
+        NODE
+    permissions:
+      contents: read
+  deep-tests-chromium:
+    name: Deep Tests (Chromium) / ${{ matrix.lane }}
+    needs: select-deep-lanes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.select-deep-lanes.outputs.matrix) }}
     env:
       BROWSER_CI_PROFILE: deep
       DEEP_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
@@ -20,84 +91,36 @@ jobs:
       PLAYWRIGHT_SKIP_BUILD: '1'
       PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
       PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
-      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-        - lane: general
-          runtime_mode: demo-memory
-          preview_env: e2e-deep-general
-          timezone: Asia/Tokyo
-          artifact_suffix: general
-          skip_sharepoint: '1'
-          force_sharepoint: '0'
-          demo_mode: '1'
-          data_provider: memory
-          feature_users_sp: '1'
-          side: baseline
-        - lane: general
-          runtime_mode: demo-memory
-          preview_env: e2e-deep-general
-          timezone: Asia/Tokyo
-          artifact_suffix: general
-          skip_sharepoint: '1'
-          force_sharepoint: '0'
-          demo_mode: '1'
-          data_provider: memory
-          feature_users_sp: '1'
-          side: candidate
-        - lane: sp-stub
-          runtime_mode: sp-stub
-          preview_env: e2e-deep-sp-stub
-          timezone: Asia/Tokyo
-          artifact_suffix: sp-stub
-          skip_sharepoint: '0'
-          force_sharepoint: '1'
-          demo_mode: '0'
-          data_provider: sharepoint
-          feature_users_sp: '1'
-          side: baseline
-        - lane: sp-stub
-          runtime_mode: sp-stub
-          preview_env: e2e-deep-sp-stub
-          timezone: Asia/Tokyo
-          artifact_suffix: sp-stub
-          skip_sharepoint: '0'
-          force_sharepoint: '1'
-          demo_mode: '0'
-          data_provider: sharepoint
-          feature_users_sp: '1'
-          side: candidate
     steps:
-    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
-        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
+        ref: 08868eb14c6f7c4892cf533e780593631fbdb023
         persist-credentials: false
-    - name: Verify exact candidate
+    - name: Confirm pinned source
       run: |-
-        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-    - name: Stage pinned comparison inputs
-      env:
-        COMPARE_SIDE: ${{ matrix.side }}
-      run: "set -euo pipefail\nmkdir -p .ci-local\ncat > .ci-local/deep-comparison.mjs <<'DEEP_COMPARATOR'\nimport { createHash } from 'node:crypto';\nimport { readFileSync } from 'node:fs';\nimport { posix } from 'node:path';\n\nconst digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');\nconst statuses = ['expected','unexpected','flaky','skipped'];\nconst prefetchSpecs = new Set(['prefetch.navshell.spec.ts','prefetch.viewport.spec.ts']);\nconst makeCounts = () => Object.fromEntries(statuses.map(key => [key, 0]));\nconst idPattern = /^[a-f0-9]{64}$/;\n\nexport function summarize(report) {\n  const selected = new Set(), failed = new Set();\n  const counts = makeCounts();\n  const cohorts = Object.fromEntries(['stable','prefetch'].map(key => [key, { ids: new Set(), failures: new Set(), counts: makeCounts() }]));\n  const cohortFor = file => cohorts[prefetchSpecs.has(file.replace(/^tests\\/e2e\\//, '')) ? 'prefetch' : 'stable'];\n  function walk(suite, groups)\
-        \ {\n    if (typeof suite.title !== 'string') throw Error();\n    const titles = groups.concat(suite.title);\n    for (const spec of suite.specs ?? []) {\n      const rawPath = spec.file;\n      if (typeof rawPath !== 'string' || typeof spec.title !== 'string') throw Error();\n      const file = posix.normalize(rawPath.replaceAll('\\\\', '/'));\n      if (posix.isAbsolute(file) || file.startsWith('../') || /^[A-Za-z]:/.test(file) || file === '.' || file === '..') throw Error();\n      for (const test of spec.tests ?? []) {\n        if (typeof test.projectName !== 'string' || !Object.hasOwn(counts, test.status)) throw Error();\n        const id = digest([file, test.projectName, ...(titles[0] === rawPath || titles[0] === file ? titles.slice(1) : titles), spec.title]);\n        if (selected.has(id)) throw Error();\n        selected.add(id);\n        counts[test.status]++;\n        const cohort = cohortFor(file);\n        cohort.ids.add(id);\n        cohort.counts[test.status]++;\n \
-        \       if (test.status === 'unexpected') cohort.failures.add(id);\n        if (test.status === 'unexpected') failed.add(id);\n      }\n    }\n    for (const child of suite.suites ?? []) walk(child,titles);\n  }\n  for (const suite of report.suites) walk(suite,[]);\n  if (!selected.size || report.errors?.length) throw Error();\n  for (const [key, count] of Object.entries(counts)) if (report.stats?.[key] !== count) throw Error();\n  const summary = (ids, totals, failures) => ({\n    selectionDigest: digest([...ids].sort()), selected: ids.size, ...totals, failureIds: [...failures].sort(),\n  });\n  return { ...summary(selected, counts, failed),\n    cohorts:Object.fromEntries(Object.entries(cohorts).map(([key,c]) => [key, summary(c.ids,c.counts,c.failures)])),\n  };\n}\n\nexport function compare(base, candidate) {\n  for (const s of [base,candidate]) {\n    if (!s || statuses.some(k => !Number.isSafeInteger(s[k]) || s[k] < 0) ||\n        statuses.reduce((n,k) => n + s[k],0) !== s.selected\
-        \ || !idPattern.test(s.selectionDigest) || !Number.isSafeInteger(s.selected) || s.selected < 1 || !Array.isArray(s.failureIds) ||\n        s.failureIds.length !== s.unexpected || s.failureIds.some(id => !idPattern.test(id)) ||\n        new Set(s.failureIds).size !== s.failureIds.length) throw Error();\n  }\n  if (base.selectionDigest !== candidate.selectionDigest || base.selected !== candidate.selected) return { classification:'selection_mismatch', baselineSelected:base.selected, candidateSelected:candidate.selected };\n  return { classification:'comparable', shared:candidate.failureIds.filter(id=>base.failureIds.includes(id)), candidateOnly:candidate.failureIds.filter(id=>!base.failureIds.includes(id)), baselineOnly:base.failureIds.filter(id=>!candidate.failureIds.includes(id)), baselineSkipped:base.skipped, candidateSkipped:candidate.skipped, baselineFlaky:base.flaky, candidateFlaky:candidate.flaky };\n}\n\nconst [mode, ...files] = process.argv.slice(2);\nif (mode) {\n  try {\n\
-        \    const read = file => JSON.parse(readFileSync(file,'utf8'));\n    const data = mode==='summarize' && files.length===1 ? summarize(read(files[0])) :\n      mode==='compare' && files.length===2 ? compare(summarize(read(files[0])), summarize(read(files[1]))) : null;\n    if (!data) throw Error();\n    console.log('DEEP_COMPARISON '+JSON.stringify(data));\n    if (data.classification === 'selection_mismatch') process.exitCode=2;\n  } catch {\n    console.log('DEEP_COMPARISON_UNAVAILABLE');\n    process.exitCode=2;\n  }\n}\nDEEP_COMPARATOR\ncase \"$COMPARE_SIDE\" in\nbaseline)\ncat > tests/e2e/prefetch.navshell.spec.ts <<'BASELINE_0'\nimport type { Page } from '@playwright/test';\nimport { expect, test } from '@playwright/test';\n\nimport { prepareHydrationApp } from './_helpers/hydrationHud';\n\nconst readPrefetchSpans = async (page: Page) =>\n  page.evaluate(() => {\n    const target = window as typeof window & {\n      __PREFETCH_HUD__?: { spans?: Array<{ key: string; source: string;\
-        \ meta?: Record<string, string> }> };\n    };\n    return target.__PREFETCH_HUD__?.spans ?? [];\n  });\n\nasync function ensureHudVisible(page: Page) {\n  const hud = page.getByTestId('prefetch-hud');\n  const hudToggle = page.getByTestId('prefetch-hud-toggle');\n  const [hudCount, toggleCount] = await Promise.all([hud.count(), hudToggle.count()]);\n\n  if (hudCount === 0 && toggleCount === 0) {\n    test.skip(true, 'Prefetch HUD devtools are disabled in this environment');\n  }\n\n  if (hudCount === 0 && toggleCount > 0) {\n    await hudToggle.click();\n  }\n\n  await expect(hud).toBeVisible();\n  return hud;\n}\n\ntest.describe('Prefetch nav shell intents', () => {\n  test.beforeEach(async ({ page }) => {\n    await prepareHydrationApp(page);\n    await page.goto('/', { waitUntil: 'domcontentloaded' });\n  });\n\n  test('hover and keyboard navigation are captured in the HUD', async ({ page }) => {\n    const hud = await ensureHudVisible(page);\n\n    const schedulesLink = page.getByTestId('nav-schedules');\n\
-        \    await expect(schedulesLink).toBeVisible();\n    await schedulesLink.hover();\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'route:schedules:week' && span.source === 'hover');\n    }).toBe(true);\n\n    await expect(hud).toContainText('route:schedules:week');\n    await expect(hud).toContainText('intent:hover');\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:forms' && span.source === 'hover');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:overlay' && span.source === 'hover');\n    }).toBe(true);\n    await expect(hud).toContainText('mui:forms');\n    await expect(hud).toContainText('mui:overlay');\n\n    const dashboardLink = page.getByTestId('nav-dashboard');\n    await expect(dashboardLink).toBeVisible();\n\
-        \    await dashboardLink.hover();\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'route:dashboard' && span.source === 'hover' && span.meta?.label === '\u904B\u55B6\u72B6\u6CC1');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:data' && span.source === 'hover' && span.meta?.label === '\u904B\u55B6\u72B6\u6CC1');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:feedback' && span.source === 'hover' && span.meta?.label === '\u904B\u55B6\u72B6\u6CC1');\n    }).toBe(true);\n    await expect(hud).toContainText('mui:data');\n    await expect(hud).toContainText('mui:feedback');\n\n    const adminLink = page.getByTestId('nav-admin');\n    await expect(adminLink).toBeVisible();\n\
-        \    await adminLink.hover();\n\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'route:admin:templates' && span.source === 'hover' && span.meta?.label === '\u8A2D\u5B9A\u7BA1\u7406');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:forms' && span.source === 'hover' && span.meta?.label === '\u8A2D\u5B9A\u7BA1\u7406');\n    }).toBe(true);\n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      return spans.some((span) => span.key === 'mui:overlay' && span.source === 'hover' && span.meta?.label === '\u8A2D\u5B9A\u7BA1\u7406');\n    }).toBe(true);\n\n    const auditLink = page.getByTestId('nav-audit');\n    await expect(auditLink).toBeVisible();\n    await auditLink.focus();\n    await page.waitForTimeout(200);\n    await page.keyboard.press('Enter');\n\
-        \n    await expect.poll(async () => {\n      const spans = await readPrefetchSpans(page);\n      const span = spans.find((item) => item.key === 'route:audit');\n      return span?.source === 'kbd' && span?.meta && span.meta['intent'] === 'kbd';\n    }).toBe(true);\n\n    await expect(hud).toContainText('route:audit');\n  });\n});\nBASELINE_0\ncat > tests/e2e/prefetch.viewport.spec.ts <<'BASELINE_1'\nimport { expect, test } from '@playwright/test';\nimport type { Page } from '@playwright/test';\n\nimport { prepareHydrationApp } from './_helpers/hydrationHud';\n\nconst readSpanCount = (page: Page, key: string, source: string) =>\n  page.evaluate(({ key: targetKey, source: targetSource }) => {\n    const target = window as typeof window & { __PREFETCH_HUD__?: { spans?: Array<{ key: string; source: string }> } };\n    const spans = target.__PREFETCH_HUD__?.spans ?? [];\n    return spans.filter((span) => span.key === targetKey && span.source === targetSource).length;\n  }, { key, source\
-        \ });\n\nasync function ensureHudVisible(page: Page) {\n  const hud = page.getByTestId('prefetch-hud');\n  const hudToggle = page.getByTestId('prefetch-hud-toggle');\n  const [hudCount, toggleCount] = await Promise.all([hud.count(), hudToggle.count()]);\n\n  if (hudCount === 0 && toggleCount === 0) {\n    test.skip(true, 'Prefetch HUD devtools are disabled in this environment');\n  }\n\n  if (hudCount === 0 && toggleCount > 0) {\n    await hudToggle.click();\n  }\n\n  await expect(hud).toBeVisible();\n  return hud;\n}\n\ntest.describe('Prefetch viewport tracking', () => {\n  test.beforeEach(async ({ page }) => {\n    await prepareHydrationApp(page);\n    await page.goto('/', { waitUntil: 'domcontentloaded' });\n  });\n\n  test('captures a single viewport intent per nav item', async ({ page }) => {\n    const hud = await ensureHudVisible(page);\n\n    await expect\n      .poll(async () => readSpanCount(page, 'route:admin:templates', 'viewport'))\n      .toBeGreaterThan(0);\n\n   \
-        \ const initialCount = await readSpanCount(page, 'route:admin:templates', 'viewport');\n\n    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));\n    await page.waitForTimeout(200);\n    await page.evaluate(() => window.scrollTo(0, 0));\n    await page.waitForTimeout(200);\n\n    const afterScrollCount = await readSpanCount(page, 'route:admin:templates', 'viewport');\n    expect(afterScrollCount).toBe(initialCount);\n\n    await expect(hud).toContainText('route:admin:templates');\n    await expect(hud).toContainText('intent:viewport');\n  });\n});\nBASELINE_1\nprintf '%s\\n' 'DEEP_BASELINE_OVERLAY main=c79ea5b13e84f989d126c5c0e759841444ef9326 harness=676773ae5fae47eed95fbebb78149a994e2a5908 paths=2'\n;;\ncandidate) ;;\n*) exit 1;;\nesac\nprintf 'DEEP_ENV image=%s version=%s\\n' \"${ImageOS:-unknown}\" \"${ImageVersion:-unknown}\"\n"
-    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        test "$(git rev-parse HEAD)" = '08868eb14c6f7c4892cf533e780593631fbdb023'
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Setup Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with:
         node-version: 24
-    - run: npm ci
-    - run: npx playwright install --with-deps chromium
+    - name: Install dependencies
+      run: npm ci
+    - name: Get Playwright version
+      id: playwright-version
+      run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+    - name: Install Playwright (Chromium only)
+      id: install_playwright_browsers
+      timeout-minutes: 10
+      run: npx playwright install --with-deps chromium
+    - name: Resolve lane environment
+      shell: bash
+      run: |
+        echo "DEEP_LANE=${{ matrix.lane }}" >> "$GITHUB_ENV"
+        echo "DEEP_RUNTIME_MODE=${{ matrix.runtime_mode }}" >> "$GITHUB_ENV"
+        echo "DEEP_PREVIEW_ENV=${{ matrix.preview_env }}" >> "$GITHUB_ENV"
+        echo "DEEP_TIMEZONE=${{ matrix.timezone }}" >> "$GITHUB_ENV"
     - name: Establish verified loopback-only namespace
       id: browser_isolation
       run: bash scripts/ci/browser-step-isolated.sh setup
@@ -123,7 +146,8 @@ jobs:
         npm run build -- --config vite.ci-loopback.config.ts
         node scripts/ci/browser-runtime-ci.mjs dist dist
         ISOLATED_STEP
-        bash scripts/ci/browser-step-isolated.sh run "$script"
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
     - name: Start preview server
       id: start_preview
       env:
@@ -140,7 +164,8 @@ jobs:
         cat > "$script" <<'ISOLATED_STEP'
         setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-preview.log 2>&1 < /dev/null &
         ISOLATED_STEP
-        bash scripts/ci/browser-step-isolated.sh run "$script"
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
     - name: Wait for preview server
       id: wait_preview
       run: |
@@ -150,7 +175,8 @@ jobs:
         node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
         node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
         ISOLATED_STEP
-        bash scripts/ci/browser-step-isolated.sh run "$script"
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
     - name: Validate lane runtime contract
       id: validate_lane_runtime
       env:
@@ -187,7 +213,8 @@ jobs:
         }
         NODE
         ISOLATED_STEP
-        bash scripts/ci/browser-step-isolated.sh run "$script"
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
     - name: Resolve complete lane spec coverage
       id: resolve_lane_specs
       env:
@@ -213,7 +240,8 @@ jobs:
         node scripts/ci/collect-e2e-bootstrap-diagnostics.mjs > "$BOOTSTRAP_DIAG_DIR/collector.log" 2>&1 || true
         node scripts/ci/redact-deep-bootstrap.mjs "$BOOTSTRAP_DIAG_DIR" reports/e2e-bootstrap
         ISOLATED_STEP
-        bash scripts/ci/browser-step-isolated.sh run "$script"
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
       env:
         BOOTSTRAP_DIAG_URL: http://127.0.0.1:5173/schedules/week?tab=week
         BOOTSTRAP_DIAG_DIR: reports/e2e-bootstrap-private
@@ -222,7 +250,7 @@ jobs:
       id: deep_tests
       shell: bash
       env:
-        DEEP_TEST_PATTERN: ''
+        DEEP_TEST_PATTERN: ${{ github.event_name == 'workflow_dispatch' && inputs.test_pattern || '' }}
         TZ: ${{ matrix.timezone }}
         PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
         PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
@@ -263,53 +291,860 @@ jobs:
           --grep-invert "smoke|@live-sp" \
           --retries=2
         ISOLATED_STEP
-        raw="$(mktemp)"
-        trap 'rm -f "$script" "$raw" test-results/results.json' EXIT
-        rm -f test-results/results.json
-        rc=0
-        bash scripts/ci/browser-step-isolated.sh run "$script" >"$raw" 2>&1 || rc=$?
-        if ! summary="$(node .ci-local/deep-comparison.mjs summarize test-results/results.json)"; then
-          echo DEEP_COMPARISON_UNAVAILABLE
-          exit 2
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
+      continue-on-error: true
+    - name: Generate Deep E2E taxonomy
+      if: always()
+      env:
+        TAXONOMY_INPUT: test-results/results.json
+        TAXONOMY_OUTPUT: reports/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
+        TAXONOMY_HEAD_SHA: ${{ env.SOURCE_HEAD_SHA }}
+        DEEP_LANE: ${{ matrix.lane }}
+      run: node scripts/ci/generate-deep-e2e-taxonomy.mjs --input "$TAXONOMY_INPUT" --output "$TAXONOMY_OUTPUT"
+    - name: Generate test summary
+      if: always()
+      run: |
+        echo "## E2E Deep Test Results" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "**Environment:** e2e / lane=${{ matrix.lane }}" >> $GITHUB_STEP_SUMMARY
+        echo "**Runtime Mode:** ${{ matrix.runtime_mode }}" >> $GITHUB_STEP_SUMMARY
+        echo "**Preview Env:** ${{ matrix.preview_env }}" >> $GITHUB_STEP_SUMMARY
+        echo "**Time Zone:** ${{ matrix.timezone }}" >> $GITHUB_STEP_SUMMARY
+        echo "**Status:** ${{ steps.deep_tests.outcome }}" >> $GITHUB_STEP_SUMMARY
+        echo "**Resolved Specs:** $(wc -l < lane-specs.txt | tr -d ' ')" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+
+        if [ -f "test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml" ]; then
+          tests=$(grep -o 'tests="[0-9]*"' test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml | head -1 | grep -o '[0-9]*')
+          failures=$(grep -o 'failures="[0-9]*"' test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml | head -1 | grep -o '[0-9]*')
+          echo "**Total Tests:** ${tests:-0}" >> $GITHUB_STEP_SUMMARY
+          echo "**Failures:** ${failures:-0}" >> $GITHUB_STEP_SUMMARY
         fi
-        printf '%s\n' "$summary"
-        exit "$rc"
+    - name: Classify deep test completion
+      if: always()
+      run: |
+        cancellation_step="none"
+        direct_cancellation="false"
+        setup_failure_step="none"
+        if [ "${{ steps.install_playwright_browsers.outcome }}" = "failure" ]; then
+          setup_failure_step="Install Playwright (Chromium only)"
+        elif [ "${{ steps.install_playwright_deps.outcome }}" = "failure" ]; then
+          setup_failure_step="Install Playwright system dependencies"
+        elif [ "${{ steps.build_preview.outcome }}" = "failure" ]; then
+          setup_failure_step="Build application (preview mode)"
+        elif [ "${{ steps.start_preview.outcome }}" = "failure" ]; then
+          setup_failure_step="Start preview server"
+        elif [ "${{ steps.wait_preview.outcome }}" = "failure" ]; then
+          setup_failure_step="Wait for preview server"
+        elif [ "${{ steps.validate_lane_runtime.outcome }}" = "failure" ]; then
+          setup_failure_step="Validate lane runtime contract"
+        fi
+
+        if [ "${{ steps.deep_tests.outcome }}" = "cancelled" ]; then
+          direct_cancellation="true"
+          if [ "${{ steps.wait_preview.outcome }}" = "cancelled" ]; then
+            cancellation_step="Wait for preview server"
+          elif [ "${{ steps.build_preview.outcome }}" = "cancelled" ]; then
+            cancellation_step="Build application (preview mode)"
+          elif [ "${{ steps.install_playwright_deps.outcome }}" = "cancelled" ]; then
+            cancellation_step="Install Playwright system dependencies"
+          elif [ "${{ steps.install_playwright_browsers.outcome }}" = "cancelled" ]; then
+            cancellation_step="Install Playwright (Chromium only)"
+          elif [ "${{ steps.deep_tests.outcome }}" = "cancelled" ]; then
+            cancellation_step="Run deep E2E tests (non-smoke)"
+          fi
+        fi
+
+        classification="deep_tests_pass"
+        reason="Deep tests completed normally."
+        if [ "${{ steps.deep_tests.outcome }}" = "failure" ]; then
+          classification="deep_tests_failed"
+          reason="Deep tests reported failure."
+        elif [ "${setup_failure_step}" != "none" ]; then
+          classification="deep_setup_failed"
+          reason="Deep test setup failed: ${setup_failure_step}"
+        elif [ "${{ steps.deep_tests.outcome }}" = "cancelled" ]; then
+          classification="deep_tests_cancelled"
+          reason="Deep test execution was cancelled: ${cancellation_step}"
+        elif [ "${{ steps.deep_tests.outcome }}" = "skipped" ]; then
+          classification="deep_tests_skipped"
+          reason="Deep test step did not execute."
+        fi
+
+        cat <<EOF > deep-cancel-audit.json
+        {
+          "run_id": "${{ github.run_id }}",
+          "attempt": "${{ github.run_attempt }}",
+          "workflow": "${{ github.workflow }}",
+          "job_name": "${{ github.job }}",
+          "merge_commit_sha": "${{ github.event.pull_request.merge_commit_sha }}",
+          "lane": "${{ matrix.lane }}",
+          "runtime_mode": "${{ matrix.runtime_mode }}",
+          "preview_env": "${{ matrix.preview_env }}",
+          "timezone": "${{ matrix.timezone }}",
+          "classification": "${classification}",
+          "direct_cancellation": ${direct_cancellation},
+          "cancellation_step": "${cancellation_step}",
+          "setup_failure_step": "${setup_failure_step}",
+          "deep_tests_outcome": "${{ steps.deep_tests.outcome }}",
+          "concurrency_group": "e2e-deep-${{ github.ref }}",
+          "event_name": "${{ github.event_name }}",
+          "head_sha": "${{ env.SOURCE_HEAD_SHA }}",
+          "checkout_sha": "$(git rev-parse HEAD)"
+        }
+        EOF
+
+        echo "## Deep E2E Cancellation Classification" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "Classification: \`${classification}\`" >> $GITHUB_STEP_SUMMARY
+        echo "Reason: ${reason}" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+    - name: Stage sanitized lane evidence
+      if: always()
+      run: |
+        set -euo pipefail
+        stage() {
+          local mode="$1" input="$2"
+          if [[ -f "$input" ]]; then
+            node scripts/ci/stage-deep-safe-evidence.mjs "$mode" "$input" "$RUNNER_TEMP/deep-safe/${input##*/}"
+          fi
+        }
+        stage junit "test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml"
+        stage result "test-results/results.json"
+        stage taxonomy "reports/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json"
+        stage coverage "reports/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json"
+        stage lane-audit "deep-cancel-audit.json"
+    - name: Upload bootstrap diagnostics
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: e2e-bootstrap-diagnostics-${{ github.run_id }}-${{ matrix.artifact_suffix }}-${{ github.run_attempt }}
+        path: |
+          reports/e2e-bootstrap/bootstrap-diagnostics.json
+        retention-days: 14
+        if-no-files-found: warn
+    - name: Upload JUnit report
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
+        path: ${{ runner.temp }}/deep-safe/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml
+        retention-days: 14
+        if-no-files-found: warn
+    - name: Upload lane Playwright JSON results
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: results-json-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
+        path: ${{ runner.temp }}/deep-safe/results.json
+        retention-days: 14
+        if-no-files-found: warn
+    - name: Upload Deep E2E taxonomy
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: taxonomy-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
+        path: ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
+        retention-days: 14
+        if-no-files-found: error
+    - name: Upload lane coverage manifest
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
+        path: ${{ runner.temp }}/deep-safe/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
+        retention-days: 14
+        if-no-files-found: error
+    - name: Upload lane cancellation audit
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: cancel-audit-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
+        path: ${{ runner.temp }}/deep-safe/deep-cancel-audit.json
+        retention-days: 14
+        if-no-files-found: error
+    - name: Check for flaky tests
+      if: always()
+      run: "echo \"## Flaky Test Detection\" >> $GITHUB_STEP_SUMMARY\necho \"\" >> $GITHUB_STEP_SUMMARY\n\nif [ -d \"test-results\" ]; then\n  retried_tests=$(find test-results -name \"*-retry-*\" -type d | wc -l)\n  if [ \"$retried_tests\" -gt 0 ]; then\n    echo \"\u26A0\uFE0F **Warning:** $retried_tests test(s) required retry\" >> $GITHUB_STEP_SUMMARY\n    echo \"\" >> $GITHUB_STEP_SUMMARY\n    echo \"Please investigate these potentially flaky tests:\" >> $GITHUB_STEP_SUMMARY\n  else\n    echo \"\u2705 No test retries detected - all tests passed on first attempt\" >> $GITHUB_STEP_SUMMARY\n  fi\nfi\n"
+    - name: Fail job if tests failed
+      if: steps.deep_tests.outcome == 'failure'
+      run: exit 1
     - name: Remove isolated namespace
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
-    name: Deep ${{ matrix.lane }} / ${{ matrix.side }}
-  nurse:
+  deep-lane-union-audit:
+    name: Deep Lane Union Audit
     runs-on: ubuntu-24.04
-    timeout-minutes: 55
+    needs:
+    - deep-tests-chromium
+    - deep-tests-integration
+    if: always()
+    permissions:
+      contents: read
+      actions: read
     env:
-      CANDIDATE_SHA: 676773ae5fae47eed95fbebb78149a994e2a5908
-      NURSE_REQUIRE_EXECUTED: '1'
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '1'
+      DEEP_FORCE_SHAREPOINT: '0'
+      DEEP_DATA_PROVIDER: memory
+      DEEP_DEMO_MODE: '1'
+      DEEP_FEATURE_USERS_SP: '0'
+      PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
+      PLAYWRIGHT_SKIP_BUILD: '1'
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+    steps:
+    - name: Checkout exact source head
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 08868eb14c6f7c4892cf533e780593631fbdb023
+        persist-credentials: false
+    - name: Confirm pinned source
+      run: |-
+        test "$(git rev-parse HEAD)" = '08868eb14c6f7c4892cf533e780593631fbdb023'
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Setup Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - name: Install dependencies
+      run: npm ci
+    - name: Establish verified loopback-only namespace
+      id: browser_isolation
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Generate monolithic expected test identity inventory
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        npx playwright test tests/e2e \
+          --config=playwright.config.ts \
+          --project=chromium \
+          --grep-invert "smoke|@live-sp" \
+          --list \
+          --reporter=json \
+          > expected-deep-inventory.json
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
+    - name: Generate expected Integration identity inventory
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        npx playwright test \
+          tests/e2e/dashboard-logic-integration.spec.ts \
+          tests/e2e/cross-module-navigation.spec.ts \
+          tests/e2e/integrated-resource-calendar.spec.ts \
+          --config=playwright.config.ts \
+          --project=chromium \
+          --list \
+          --reporter=json \
+          > expected-integration-inventory.json
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
+    - name: Download lane taxonomies
+      uses: actions/download-artifact@v4
+      with:
+        pattern: taxonomy-deep-${{ github.run_id }}-*
+        path: lane-artifacts
+    - name: Download lane coverage manifests
+      uses: actions/download-artifact@v4
+      with:
+        pattern: coverage-deep-${{ github.run_id }}-*
+        path: lane-artifacts
+    - name: Download lane JUnit reports
+      uses: actions/download-artifact@v4
+      with:
+        pattern: junit-e2e-deep-${{ github.run_id }}-*
+        path: lane-artifacts
+    - name: Download lane Playwright JSON results
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        pattern: results-json-deep-${{ github.run_id }}-*
+        path: lane-artifacts
+    - name: Download lane cancellation audits
+      uses: actions/download-artifact@v4
+      with:
+        pattern: cancel-audit-deep-${{ github.run_id }}-*
+        path: lane-artifacts
+    - name: Download lane bootstrap diagnostics
+      uses: actions/download-artifact@v4
+      with:
+        pattern: e2e-bootstrap-diagnostics-${{ github.run_id }}-*
+        path: lane-artifacts
+    - name: Download Integration evidence
+      if: needs.deep-tests-integration.result != 'skipped'
+      uses: actions/download-artifact@v4
+      continue-on-error: true
+      with:
+        name: integration-results-${{ github.run_number }}
+        path: integration-artifacts
+    - name: Merge and validate lane evidence
+      env:
+        INTEGRATION_JOB_RESULT: ${{ needs.deep-tests-integration.result }}
+      run: |
+        printf "AUDIT_EVENT=push INTEGRATION_EVIDENCE_POLICY=schedule\n"
+        set -euo pipefail
+        node scripts/ci/stage-deep-safe-evidence.mjs inventory expected-deep-inventory.json expected-deep-safe.json
+        if [[ -f expected-integration-inventory.json ]]; then
+          node scripts/ci/stage-deep-safe-evidence.mjs inventory expected-integration-inventory.json expected-integration-safe.json
+        fi
+        node scripts/ci/merge-deep-e2e-lanes.mjs \
+          --root lane-artifacts \
+          --expected-head-sha "$SOURCE_HEAD_SHA" \
+          --expected-inventory expected-deep-safe.json \
+          --integration-root integration-artifacts \
+          --integration-expected-inventory expected-integration-safe.json \
+          --integration-artifact-name "integration-results-${{ github.run_number }}" \
+          --integration-job-result "$INTEGRATION_JOB_RESULT" \
+          --event-name schedule \
+          --run-id "${{ github.run_id }}" \
+          --run-attempt "${{ github.run_attempt }}" \
+          --output "reports/deep-e2e-taxonomy-union-${{ github.run_id }}.json" \
+          --v3-output "reports/deep-e2e-taxonomy-union-v3-${{ github.run_id }}.json" \
+          --coverage-output "reports/deep-e2e-coverage-union-${{ github.run_id }}.json"
+        failed=$(node -p "require('./reports/deep-e2e-taxonomy-union-${{ github.run_id }}.json').failed")
+        specs=$(node -p "require('./reports/deep-e2e-coverage-union-${{ github.run_id }}.json').ownedSpecCount")
+        tests=$(node -p "require('./reports/deep-e2e-coverage-union-${{ github.run_id }}.json').junitTestCount")
+        {
+          echo "## Deep Lane Union Audit"
+          echo ""
+          echo "- Source head: \`$SOURCE_HEAD_SHA\`"
+          echo "- Lanes: 6"
+          echo "- Owned specs: $specs"
+          echo "- JUnit test identities: $tests"
+          echo "- Failure key union: $failed"
+          echo "- Duplicate specs/test identities/failure keys: 0"
+        } >> "$GITHUB_STEP_SUMMARY"
+    - name: Stage sanitized union evidence
+      if: always()
+      run: |
+        set -euo pipefail
+        stage() {
+          local mode="$1" input="$2"
+          if [[ -f "$input" ]]; then
+            node scripts/ci/stage-deep-safe-evidence.mjs "$mode" "$input" "$RUNNER_TEMP/deep-safe/${input##*/}"
+          fi
+        }
+        stage union "reports/deep-e2e-taxonomy-union-${{ github.run_id }}.json"
+        stage union "reports/deep-e2e-taxonomy-union-v3-${{ github.run_id }}.json"
+        stage union-coverage "reports/deep-e2e-coverage-union-${{ github.run_id }}.json"
+    - name: Upload union taxonomy and coverage
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: taxonomy-deep-union-${{ github.run_id }}
+        path: |
+          ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-union-${{ github.run_id }}.json
+          ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-union-v3-${{ github.run_id }}.json
+          ${{ runner.temp }}/deep-safe/deep-e2e-coverage-union-${{ github.run_id }}.json
+        retention-days: 14
+        if-no-files-found: error
+    - name: Remove isolated namespace
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
+  deep-tests-integration:
+    name: Deep Tests (Integration Scenarios)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '1'
+      DEEP_FORCE_SHAREPOINT: '0'
+      DEEP_DATA_PROVIDER: memory
+      DEEP_DEMO_MODE: '1'
+      DEEP_FEATURE_USERS_SP: '0'
+      PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
+      PLAYWRIGHT_SKIP_BUILD: '1'
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 08868eb14c6f7c4892cf533e780593631fbdb023
+        persist-credentials: false
+    - name: Confirm pinned source
+      run: |-
+        test "$(git rev-parse HEAD)" = '08868eb14c6f7c4892cf533e780593631fbdb023'
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Setup Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - name: Install dependencies
+      run: npm ci
+    - name: Get Playwright version
+      id: playwright-version
+      run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+    - name: Install Playwright (Chromium only)
+      timeout-minutes: 10
+      run: npx playwright install --with-deps chromium
+    - name: Establish verified loopback-only namespace
+      id: browser_isolation
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Build and verify isolated integration preview
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        npm run build -- --config vite.ci-loopback.config.ts
+        node scripts/ci/browser-runtime-ci.mjs dist dist
+        setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-preview.log 2>&1 < /dev/null &
+        node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
+    - name: Run integration tests
+      id: integration_tests
+      run: |
+        script="$(mktemp)"
+        trap 'rm -f "$script"' EXIT
+        cat > "$script" <<'ISOLATED_STEP'
+        echo "Running integration scenario tests..."
+        npx playwright test tests/e2e/dashboard-logic-integration.spec.ts \
+          tests/e2e/cross-module-navigation.spec.ts \
+          tests/e2e/integrated-resource-calendar.spec.ts \
+          --config=playwright.config.ts \
+          --project=chromium \
+          --reporter=list,junit,html \
+          --retries=1
+        ISOLATED_STEP
+        bash scripts/ci/browser-step-isolated.sh run "$script" >"$script.log" 2>&1 || { rm -f "$script.log"; exit 1; }
+        rm -f "$script.log"
+      env:
+        NODE_ENV: production
+        PLAYWRIGHT_JUNIT_OUTPUT_FILE: test-results/junit-e2e-integration.xml
+      continue-on-error: true
+    - name: Capture Integration execution audit
+      if: always()
+      env:
+        INTEGRATION_TEST_OUTCOME: ${{ steps.integration_tests.outcome }}
+      run: |
+        checkout_sha="$(git rev-parse HEAD 2>/dev/null || true)"
+        export CHECKOUT_SHA="$checkout_sha"
+        node <<'NODE'
+        const fs = require('node:fs');
+        const payload = {
+          run_id: process.env.GITHUB_RUN_ID,
+          event_name: process.env.GITHUB_EVENT_NAME,
+          source_head_sha: process.env.SOURCE_HEAD_SHA,
+          checkout_sha: process.env.CHECKOUT_SHA || null,
+          test_outcome: process.env.INTEGRATION_TEST_OUTCOME,
+        };
+        fs.writeFileSync(
+          'integration-execution-audit.json',
+          `${JSON.stringify(payload, null, 2)}\n`,
+        );
+        NODE
+    - name: Stage sanitized Integration evidence
+      if: always()
+      run: |
+        set -euo pipefail
+        stage() {
+          local mode="$1" input="$2"
+          if [[ -f "$input" ]]; then
+            node scripts/ci/stage-deep-safe-evidence.mjs "$mode" "$input" "$RUNNER_TEMP/deep-safe/${input##*/}"
+          fi
+        }
+        stage junit "test-results/junit-e2e-integration.xml"
+        stage integration-audit "integration-execution-audit.json"
+    - name: Upload integration test artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: integration-results-${{ github.run_number }}
+        path: |
+          ${{ runner.temp }}/deep-safe/junit-e2e-integration.xml
+          ${{ runner.temp }}/deep-safe/integration-execution-audit.json
+        retention-days: 14
+        if-no-files-found: warn
+    - name: Fail job if tests failed
+      if: steps.integration_tests.outcome == 'failure'
+      run: exit 1
+    - name: Remove isolated namespace
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
+  fast:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CI: true
+      NODE_ENV: test
+      VITE_E2E: '1'
+      VITE_PREFETCH_HUD: '1'
+      PREFETCH_HUD: '1'
+      VERBOSE_TESTS: '0'
+      VITE_MSAL_CLIENT_ID: dummy-e2e-client-id
+      VITE_MSAL_TENANT_ID: dummy-e2e-tenant-id
+      VITE_MSAL_AUTHORITY: https://login.microsoftonline.com/dummy-e2e-tenant-id
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       with:
-        ref: 676773ae5fae47eed95fbebb78149a994e2a5908
+        ref: 08868eb14c6f7c4892cf533e780593631fbdb023
         persist-credentials: false
-    - name: Verify exact candidate
+    - name: Confirm pinned source
       run: |-
-        test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
-        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$CANDIDATE_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-    - name: Stage dedicated synthetic nurse case
-      run: "set -euo pipefail\ncat > tests/e2e/nurse.daily-health-observation.spec.ts <<'NURSE_INPUT_0'\nimport { randomUUID } from 'node:crypto';\nimport { expect, test, type Page } from '@playwright/test';\nimport { QUEUE_STORAGE_KEY, type NurseQueueItem } from '../../src/features/nurse/state/offlineQueue';\nimport { TESTIDS } from '../../src/testids';\nimport { bootNursePage } from './_helpers/bootNursePage';\n\nconst isLoopback = (url: URL): boolean =>\n  url.hostname === 'localhost' || url.hostname === '127.0.0.1';\n\nconst readQueue = (page: Page): Promise<NurseQueueItem[]> =>\n  page.evaluate((key) => JSON.parse(window.localStorage.getItem(key) ?? '[]'), QUEUE_STORAGE_KEY);\n\ntest.use({ serviceWorkers: 'block' });\n\ntest('queues an observation saved from the daily health page', async ({ page, baseURL }) => {\n  if (!baseURL || !isLoopback(new URL(baseURL))) {\n    throw new Error('This synthetic observation test requires a loopback base URL');\n  }\n\n  await bootNursePage(page,\
-        \ { queueSeed: [] });\n  // Register last so non-loopback requests cannot fall through to the network.\n  await page.route((url) => !isLoopback(url), (route) => route.abort());\n  await page.routeWebSocket((url) => !isLoopback(url), (socket) => socket.close());\n\n  const userId = 'U-005'; // Synthetic in-memory users fixture.\n  const memo = `synthetic-daily-health-${randomUUID()}`;\n  await page.goto('/daily/health');\n  await expect(page).toHaveURL(/\\/daily\\/health(?:[?#]|$)/);\n\n  const userSelect = page.getByTestId(TESTIDS.NURSE_OBS_USER).getByRole('combobox');\n  await expect(userSelect).toBeEnabled({ timeout: 25_000 });\n  await userSelect.click();\n  await page.getByRole('option', { name: /^U-005(?:\\s|$)/ }).click();\n\n  await page.getByTestId(TESTIDS.NURSE_BP_INPUT_PULSE).click();\n  const keypad = page.getByRole('dialog');\n  await keypad.getByRole('button', { name: '\u30AF\u30EA\u30A2', exact: true }).click();\n  await keypad.getByRole('button', { name: '8', exact:\
-        \ true }).click();\n  await keypad.getByRole('button', { name: '1', exact: true }).click();\n  await keypad.getByRole('button', { name: '\u6C7A\u5B9A', exact: true }).click();\n\n  await page.getByTestId(TESTIDS.NURSE_MEMO_TOGGLE).click();\n  await page.getByTestId(TESTIDS.NURSE_OBS_MEMO).getByRole('textbox').fill(memo);\n  expect(await readQueue(page)).toEqual([]);\n  await page.getByTestId(TESTIDS.NURSE_OBS_SAVE).click();\n\n  await expect(page.getByTestId('toast-announcer').getByText('\u770B\u8B77\u89B3\u5BDF\u8A18\u9332\u3092\u540C\u671F\u30AD\u30E5\u30FC\u306B\u8FFD\u52A0\u3057\u307E\u3057\u305F\u3002', { exact: true }))\n    .toBeVisible();\n  await expect.poll(() => readQueue(page)).toEqual([\n    expect.objectContaining({\n      type: 'observation',\n      userId,\n      source: 'observation.form',\n      vitals: expect.objectContaining({ pulse: 81 }),\n      memo,\n    }),\n  ]);\n});\nNURSE_INPUT_0\ncat > scripts/ci/nurse-observation-browser-test.sh <<'NURSE_INPUT_1'\n\
-        #!/usr/bin/env bash\nset -euo pipefail\numask 077\n: \"${BROWSER_CI_REFERENCE:?}\"\nexport VITE_FEATURE_NURSE_UI=1\nexport PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173\nexport PLAYWRIGHT_WEB_SERVER_URL=\"$PLAYWRIGHT_BASE_URL\"\nexport PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1 PW_REUSE_SERVER=1\nscratch=\"$(mktemp -d)\"\npreview_pid=\ncleanup() {\n  if [[ -n \"$preview_pid\" ]]; then kill \"$preview_pid\" 2>/dev/null || true; fi\n  rm -rf -- \"$scratch\"\n}\ntrap cleanup EXIT\nif ! npm run build -- --config vite.ci-loopback.config.ts >\"$scratch/build.log\" 2>&1; then\n  echo 'Isolated nurse build failed.' >&2\n  exit 1\nfi\nnode scripts/ci/browser-runtime-ci.mjs dist dist\nnode_modules/.bin/vite preview --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort >\"$scratch/preview.log\" 2>&1 &\npreview_pid=$!\nnode_modules/.bin/wait-on \"$PLAYWRIGHT_BASE_URL\" --timeout 60000\nnode scripts/ci/browser-runtime-ci.mjs served \"$PLAYWRIGHT_BASE_URL\"\
-        \nrc=0\nnode_modules/.bin/playwright test tests/e2e/nurse.daily-health-observation.spec.ts --config=playwright.config.ts --project=chromium --reporter=json --retries=0 --output=\"$scratch/playwright-output\" >\"$scratch/playwright.json\" 2>\"$scratch/playwright.log\" || rc=$?\nnode scripts/ci/verify-nurse-observation-report.mjs \"$scratch/playwright.json\" \"$rc\"\nNURSE_INPUT_1\ncat > scripts/ci/verify-nurse-observation-report.mjs <<'NURSE_INPUT_2'\nimport { readFileSync } from 'node:fs';\nfunction collect(suites) {\n  return suites.flatMap(s => [\n    ...(s.specs ?? []).flatMap(spec => (spec.tests ?? []).map(test => ({ spec, test }))),\n    ...collect(s.suites ?? []),\n  ]);\n}\ntry {\n  const report = JSON.parse(readFileSync(process.argv[2], 'utf8'));\n  const cases = collect(report.suites ?? []);\n  const count = { selected: cases.length, passed: 0, skipped: 0 };\n  for (const { test } of cases) {\n    if (test.status === 'skipped') count.skipped++;\n    if (test.expectedStatus\
-        \ === 'passed' && test.status === 'expected' &&\n        test.results?.length === 1 && test.results[0]?.status === 'passed') count.passed++;\n  }\n  console.log(JSON.stringify(count));\n  const spec = cases[0]?.spec;\n  const test = cases[0]?.test;\n  if (process.argv[3] !== '0' || (report.errors?.length ?? 0) !== 0 ||\n      !/(^|\\/)nurse\\.daily-health-observation\\.spec\\.ts$/.test(spec?.file ?? '') ||\n      spec?.title !== 'queues an observation saved from the daily health page' ||\n      test?.projectName !== 'chromium' ||\n      count.selected !== 1 || count.passed !== 1 || count.skipped !== 0 ||\n      report.stats?.expected !== 1 || report.stats?.skipped !== 0 ||\n      report.stats?.unexpected !== 0 || report.stats?.flaky !== 0) {\n    throw new Error('NURSE_OBSERVATION_NOT_PROVEN');\n  }\n} catch {\n  console.error('NURSE_OBSERVATION_NOT_PROVEN');\n  process.exitCode = 1;\n}\nNURSE_INPUT_2\n"
+        test "$(git rev-parse HEAD)" = '08868eb14c6f7c4892cf533e780593631fbdb023'
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Use Node.js
+      uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - name: Install deps
+      run: npm ci
+    - name: Install Playwright (Chromium only)
+      timeout-minutes: 5
+      run: npx playwright install --with-deps chromium
+    - name: TESTIDS guard
+      run: npm run guard:testids
+    - name: Typecheck
+      run: npm run typecheck
+    - name: Lint
+      run: npm run lint
+    - name: Store unit tests (focused)
+      run: npm run test:store -- --reporter=dot
+    - name: Unit (telemetry fast)
+      run: npm run test -- --run tests/unit/nurse.telemetry.spec.ts --reporter=verbose
+    - name: Hydration unit budget suite
+      run: npm run test:hydration -- --reporter=dot
+    - name: Verify isolated browser network
+      id: safe_0
+      run: bash scripts/ci/browser-step-isolated.sh setup
+    - name: Build for E2E
+      id: safe_1
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        npm run build -- --config vite.ci-loopback.config.ts
+        node scripts/ci/browser-runtime-ci.mjs dist dist
+    - name: Dev server + Prefetch E2E
+      id: safe_2
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+        DEV_PID=$!
+        trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+        npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+        if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+        npm run test:e2e:prefetch -- --reporter=line
+    - name: HUD thresholds E2E
+      id: safe_3
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+        DEV_PID=$!
+        trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+        npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+        if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+        npx playwright test tests/e2e/hud.thresholds.spec.ts --reporter=line
+    - name: Users detail flow E2E
+      id: safe_4
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+        DEV_PID=$!
+        trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+        npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+        if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+        npm run test:e2e:users -- --reporter=line
+    - name: E2E (nurse BP sync)
+      id: safe_5
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
+        DEV_PID=$!
+        trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+        npx wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
+        if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+        VITE_FEATURE_NURSE=1 VITE_SKIP_LOGIN=1 npx playwright test tests/e2e/nurse.bp.sync.spec.ts --reporter=line
+    - name: Build + bundle guards
+      id: safe_6
+      run: |-
+        umask 077
+        log="$(mktemp)"
+        trap 'rm -f "$log"' EXIT
+        npm run build:ci >"$log" 2>&1
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+    - name: "E2E smoke \u2022 home tiles"
+      id: safe_7
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' || (github.event_name == 'pull_request' && contains(join(github.event.pull_request.labels.*.name, ','), 'run-e2e')) }}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        node scripts/ci/browser-runtime-ci.mjs dist dist
+        setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-fast-preview.log 2>&1 &
+        DEV_PID=$!
+        trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+        npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+        npm run e2e:home-tiles -- --reporter=junit,line --output=test-results/home-tiles --retries=1
+    - name: "E2E smoke \u2022 dashboard tabs"
+      id: safe_8
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'push' || (github.event_name == 'pull_request' && contains(join(github.event.pull_request.labels.*.name, ','), 'run-e2e')) }}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        node scripts/ci/browser-runtime-ci.mjs dist dist
+        setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-fast-preview.log 2>&1 &
+        DEV_PID=$!
+        trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
+        npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+        export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
+        npm run e2e:dashboard-smoke -- --reporter=junit,line --output=test-results/dashboard --retries=1
+    - name: Clean isolated browser network
+      if: always()
+      run: bash scripts/ci/browser-step-isolated.sh cleanup
+    - name: Write sanitized Fast evidence
+      if: always()
+      continue-on-error: true
+      env:
+        FAST_0: ${{ steps.safe_0.outcome }}
+        FAST_1: ${{ steps.safe_1.outcome }}
+        FAST_2: ${{ steps.safe_2.outcome }}
+        FAST_3: ${{ steps.safe_3.outcome }}
+        FAST_4: ${{ steps.safe_4.outcome }}
+        FAST_5: ${{ steps.safe_5.outcome }}
+        FAST_6: ${{ steps.safe_6.outcome }}
+        FAST_7: ${{ steps.safe_7.outcome }}
+        FAST_8: ${{ steps.safe_8.outcome }}
+      run: node scripts/ci/safe-browser-evidence.mjs fast
+    - name: Upload sanitized Fast evidence
+      if: always()
+      continue-on-error: true
+      uses: actions/upload-artifact@v4
+      with:
+        name: fast-evidence-${{ github.run_id }}
+        path: ${{ runner.temp }}/fast-evidence.json
+        if-no-files-found: ignore
+        retention-days: 7
+    permissions:
+      contents: read
+  e2e-smoke:
+    name: E2E Smoke (Chromium)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      E2E_SAVE_MODE: mock
+      VITE_DEMO_MODE: '1'
+      VITE_SKIP_SHAREPOINT: '1'
+      VITE_SCHEDULES_TZ: Asia/Tokyo
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 08868eb14c6f7c4892cf533e780593631fbdb023
+        persist-credentials: false
+    - name: Confirm pinned source
+      run: |-
+        test "$(git rev-parse HEAD)" = '08868eb14c6f7c4892cf533e780593631fbdb023'
+        printf 'D1_IDENTIFIERS candidate=%s wrapper=%s run=%s attempt=%s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+    - name: Print E2E env
+      run: |
+        echo "E2E_SAVE_MODE=$E2E_SAVE_MODE"
+        echo "VITE_DEMO_MODE=$VITE_DEMO_MODE"
+        echo "VITE_SKIP_SHAREPOINT=$VITE_SKIP_SHAREPOINT"
+        echo "VITE_SCHEDULES_TZ=$VITE_SCHEDULES_TZ"
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with:
         node-version: 24
     - run: npm ci
-    - run: npx playwright install --with-deps chromium
-    - name: Verify isolated nurse browser network
+    - name: Get Playwright version
+      id: playwright-version
+      run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+    - name: Playwright install (preview server)
+      id: playwright-install
+      timeout-minutes: 8
+      continue-on-error: true
+      run: npx playwright install --with-deps chromium
+    - name: Verify isolated browser network
       run: bash scripts/ci/browser-step-isolated.sh setup
-    - name: Nurse observation synthetic save
-      run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/nurse-observation-browser-test.sh
-    - name: Clean up isolated nurse browser network
+    - name: Build (preview server)
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      env:
+        NODE_ENV: production
+        VITE_E2E: '1'
+        VITE_E2E_MSAL_MOCK: '1'
+        VITE_FEATURE_SCHEDULES: '1'
+        VITE_SKIP_LOGIN: '1'
+        VITE_SKIP_SHAREPOINT: '1'
+        VITE_DEMO_MODE: '1'
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        npm run build -- --config vite.ci-loopback.config.ts
+        node scripts/ci/browser-runtime-ci.mjs dist dist
+    - name: Start preview server
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        nohup npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/ci-smoke-preview.log 2>&1 </dev/null &
+    - name: Wait for preview server
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |-
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        npx wait-on http://127.0.0.1:5173 --timeout 60000
+    - name: Verify server is responding
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      run: |-
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+    - name: E2E router + nav smoke (chromium + smoke)
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      id: smoke_core
+      env:
+        TZ: Asia/Tokyo
+        PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+        PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+        PLAYWRIGHT_SKIP_BUILD: '1'
+        PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
+        VITE_E2E: '1'
+        VITE_E2E_MSAL_MOCK: '1'
+        VITE_SKIP_LOGIN: '1'
+        VITE_SKIP_SHAREPOINT: '1'
+        E2E_SAVE_MODE: mock
+        VITE_SCHEDULES_TZ: Asia/Tokyo
+        PLAYWRIGHT_JUNIT_OUTPUT: test-results/junit-e2e-smoke-core.xml
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        echo "=== E2E flags ==="
+        echo "VITE_E2E=$VITE_E2E"
+        echo "VITE_E2E_MSAL_MOCK=$VITE_E2E_MSAL_MOCK"
+        echo "VITE_SKIP_LOGIN=$VITE_SKIP_LOGIN"
+        echo "=== Tooling ==="
+        node -v
+        npx playwright --version
+        echo "=== Run Core Smoke ==="
+        npm run e2e:smoke:router-nav
+      continue-on-error: true
+    - name: E2E all smoke tests
+      shell: bash scripts/ci/browser-step-isolated.sh run {0}
+      id: smoke_all
+      if: github.event_name != 'pull_request'
+      env:
+        TZ: Asia/Tokyo
+        PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+        PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+        PLAYWRIGHT_SKIP_BUILD: '1'
+        PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
+        VITE_E2E: '1'
+        VITE_E2E_MSAL_MOCK: '1'
+        VITE_SKIP_LOGIN: '1'
+        VITE_SKIP_SHAREPOINT: '1'
+        E2E_SAVE_MODE: mock
+        VITE_SCHEDULES_TZ: Asia/Tokyo
+        VITE_FEATURE_SCHEDULES: '1'
+        PLAYWRIGHT_JUNIT_OUTPUT: test-results/junit-e2e-smoke-all.xml
+        PLAYWRIGHT_JSON_OUTPUT_NAME: test-results/results.json
+      run: |
+        umask 077
+        exec >"$(mktemp)" 2>&1
+        npx playwright test \
+          --config=playwright.smoke.config.ts \
+          --project=smoke \
+          --reporter=list,junit,json \
+          --retries=1
+      continue-on-error: true
+    - name: Clean isolated browser network
       if: always()
       run: bash scripts/ci/browser-step-isolated.sh cleanup
-    name: Nurse synthetic save
+    - name: Generate smoke test summary
+      if: always()
+      run: |
+        echo "## Smoke Test Results" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+        echo "**Core Smoke Tests:** ${{ steps.smoke_core.outcome }}" >> $GITHUB_STEP_SUMMARY
+        echo "**All Smoke Tests:** ${{ steps.smoke_all.outcome }}" >> $GITHUB_STEP_SUMMARY
+        echo "" >> $GITHUB_STEP_SUMMARY
+
+        # Parse JUnit reports if available
+        if [ -f "test-results/junit-e2e-smoke-all.xml" ]; then
+          tests=$(grep -o 'tests="[0-9]*"' test-results/junit-e2e-smoke-all.xml | head -1 | grep -o '[0-9]*' || echo "0")
+          failures=$(grep -o 'failures="[0-9]*"' test-results/junit-e2e-smoke-all.xml | head -1 | grep -o '[0-9]*' || echo "0")
+          echo "**Total Smoke Tests:** ${tests}" >> $GITHUB_STEP_SUMMARY
+          echo "**Failures:** ${failures}" >> $GITHUB_STEP_SUMMARY
+        fi
+    - name: Detect flaky smoke tests
+      if: always()
+      run: "echo \"## Flaky Test Detection (Smoke)\" >> $GITHUB_STEP_SUMMARY\necho \"\" >> $GITHUB_STEP_SUMMARY\n\nif [ -d \"test-results\" ]; then\n  retried=$(find test-results -name \"*-retry*\" -type d | wc -l)\n  if [ \"$retried\" -gt 0 ]; then\n    echo \"\u26A0\uFE0F **$retried smoke test(s) required retry**\" >> $GITHUB_STEP_SUMMARY\n    echo \"\" >> $GITHUB_STEP_SUMMARY\n  else\n    echo \"\u2705 No retries - all smoke tests stable\" >> $GITHUB_STEP_SUMMARY\n  fi\nfi\n"
+    - name: Extract stability metrics
+      if: always()
+      env:
+        SMOKE_CORE: ${{ steps.smoke_core.outcome }}
+        SMOKE_ALL: ${{ steps.smoke_all.outcome }}
+      run: |
+        rm -f stability-metrics.json
+        env -u GITHUB_STEP_SUMMARY node scripts/ops/extractStabilityMetrics.mjs test-results/results.json >/dev/null 2>&1 || rm -f stability-metrics.json
+        node scripts/ci/safe-browser-evidence.mjs smoke
+      continue-on-error: true
+    - name: Upload stability metrics
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: stability-metrics-${{ github.run_number }}
+        path: ${{ runner.temp }}/stability-metrics.json
+        retention-days: 90
+        if-no-files-found: ignore
+    - name: Fail job if smoke tests failed
+      if: steps.smoke_core.outcome == 'failure' || steps.smoke_all.outcome == 'failure'
+      run: exit 1
+  stored-artifact-audit:
+    name: Verify downloaded sanitized artifacts
+    runs-on: ubuntu-24.04
+    if: always()
+    needs:
+    - deep-lane-union-audit
+    - fast
+    - e2e-smoke
+    permissions:
+      contents: read
+      actions: read
+    steps:
+    - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      with:
+        ref: 08868eb14c6f7c4892cf533e780593631fbdb023
+        persist-credentials: false
+    - name: Confirm exact candidate
+      run: test "$(git rev-parse HEAD)" = "08868eb14c6f7c4892cf533e780593631fbdb023"
+    - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+      with:
+        node-version: 24
+    - uses: actions/download-artifact@v4
+      with:
+        path: stored-verification
+        merge-multiple: false
+    - name: Validate stored evidence
+      run: node scripts/ci/verify-stored-artifacts.mjs stored-verification "$GITHUB_RUN_ID" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT"
