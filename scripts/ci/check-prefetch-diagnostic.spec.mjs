@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+const { test } = process.env.VITEST ? await import('vitest') : await import('node:test');
 import { summarizePrefetchCases, summarizePrefetchPhases, validatePrefetchResults } from './check-prefetch-results.mjs';
 
 test('reports only fixed case IDs and enum outcomes, never error text or arbitrary paths', () => {

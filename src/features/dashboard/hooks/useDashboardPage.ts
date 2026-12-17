@@ -15,7 +15,7 @@ import { generateMockActivityRecords } from '@/features/dashboard/mocks/mockData
 import { useDashboardSummary } from '@/features/dashboard/useDashboardSummary';
 import { useDashboardViewModel, type DashboardViewModel } from '@/features/dashboard/useDashboardViewModel';
 import { useAttendanceCounts } from '@/features/staff/attendance/useAttendanceCounts';
-import { useSchedulesToday } from '@/features/schedules/hooks/useSchedulesToday';
+import { useSchedulesToday } from '@/features/schedules';
 import { classifyErrorWithHint, toSafeError } from '@/lib/errors';
 import { isSchedulesSpEnabled } from '@/lib/env';
 import { useStaffStore } from '@/features/staff/store';

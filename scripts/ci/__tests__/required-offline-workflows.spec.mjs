@@ -38,7 +38,7 @@ const legacy = {
         ]
       }
     },
-    "stepsSha256": "5944d0bf608605396e291678a82663f267d834b428ec386857c6a23cf13c24bc"
+    "stepsSha256": "e8dfc81e8d399965bde1a51fa2f742f2a08af93d0da6be3334aeed5d5c53d421"
   },
   "label-schema-changes.yml": {
     "events": {

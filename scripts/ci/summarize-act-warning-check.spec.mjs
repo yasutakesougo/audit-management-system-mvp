@@ -3,7 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { test } from 'node:test';
+const { test } = process.env.VITEST ? await import('vitest') : await import('node:test');
 
 test('act failure summary emits only the validated count, never report details', () => {
   const dir = mkdtempSync(join(tmpdir(), 'act-check-'));

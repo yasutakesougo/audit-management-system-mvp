@@ -23,6 +23,7 @@ export { default as WeekView } from './routes/WeekView';
 // Hooks
 export { useSchedules } from './hooks/legacy/useSchedules';
 export { useScheduleUserOptions } from './hooks/useScheduleUserOptions';
+export { useSchedulesToday } from './hooks/useSchedulesToday';
 export { useWeekPageRouteState } from './hooks/view-models/useWeekPageRouteState';
 
 // Components

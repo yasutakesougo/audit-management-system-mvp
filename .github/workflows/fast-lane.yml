@@ -120,19 +120,18 @@ jobs:
 
       - name: Dev server + Prefetch E2E
         id: safe_2
-        shell: bash scripts/ci/browser-private-step.sh {0}
+        shell: bash scripts/ci/browser-private-step.sh --prefetch {0}
         run: |
           setsid npm run dev -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/dev.log 2>&1 &
           DEV_PID=$!
           trap 'kill -- "-$DEV_PID" 2>/dev/null || true' EXIT
-          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000 || EXIT_CODE=$?
-          if [ "${EXIT_CODE:-0}" -ne 0 ]; then exit "${EXIT_CODE}"; fi
-          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          npx --no-install wait-on http://127.0.0.1:5173/ --timeout 60000 || { echo FAST_PREFETCH_STAGE_SERVER_TIMEOUT; exit 1; }
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173 >/dev/null 2>&1 || { echo FAST_PREFETCH_STAGE_SERVED_FAILED; exit 1; }
           export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_COMMAND=false PLAYWRIGHT_SKIP_BUILD=1
           output="$(mktemp -d)"
           trap 'kill -- "-$DEV_PID" 2>/dev/null || true; rm -rf -- "$output"' EXIT
           rc=0
-          npm run -s test:e2e:prefetch -- --project=chromium --reporter=json --output="$output/results" >"$output/report.json" 2>"$output/process.log" || rc=$?
+          node_modules/.bin/playwright test tests/e2e/prefetch.navshell.spec.ts tests/e2e/prefetch.viewport.spec.ts --project=chromium --retries=0 --reporter=json --output="$output/results" >"$output/report.json" 2>"$output/process.log" || rc=$?
           node scripts/ci/check-prefetch-results.mjs "$output/report.json" "$rc"
 
       - name: HUD thresholds E2E
