@@ -8,7 +8,7 @@ concurrency:
   group: git8-fast-prefetch-only
   cancel-in-progress: false
 env:
-  CANDIDATE_SHA: 'c02380398145098667391349627f924103dde75d'
+  CANDIDATE_SHA: 'f2de1f9bb28cba0dd105fb524466c1162a2038eb'
 jobs:
   verify:
     name: Verify isolated Fast Prefetch
