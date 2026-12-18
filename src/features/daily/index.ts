@@ -40,6 +40,7 @@ export { TableDailyRecordPage } from './components/table/TableDailyRecordPage';
 export type { TableDailyRecordPageProps } from './components/table/TableDailyRecordPage';
 
 // Domain Utilities
+export { buildExecutionUserIdCandidates, normalizeExecutionUserId } from './utils/normalizeExecutionLookup';
 export { getScheduleKey } from './domain/getScheduleKey';
 export { generateDailyReport } from './domain/generateDailyReport';
 export { toBipOptions } from './domain/toBipOptions';
