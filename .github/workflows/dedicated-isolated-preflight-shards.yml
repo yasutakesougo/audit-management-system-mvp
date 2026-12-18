@@ -1,0 +1,329 @@
+name: Dedicated isolated Preflight shards
+on:
+  push:
+    branches: [verify/git8-preflight-shards-68b3ae8-20261218]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    name: Verify Preflight shard coverage
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-1:
+    name: Preflight shard 1/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '1/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-2:
+    name: Preflight shard 2/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '2/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-3:
+    name: Preflight shard 3/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '3/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-4:
+    name: Preflight shard 4/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '4/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-5:
+    name: Preflight shard 5/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '5/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-6:
+    name: Preflight shard 6/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '6/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-7:
+    name: Preflight shard 7/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '7/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+  e2e-8:
+    name: Preflight shard 8/8
+    needs: [e2e]
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-shards-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      BROWSER_CI_PROFILE: preflight
+      PREFLIGHT_SHARD: '8/8'
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          persist-credentials: false
+      - name: Confirm exact candidate
+        run: test "$(git rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .preflight-harness
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps
+      - name: Verify launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Verify Preflight selection or run its assigned tests
+        run: bash scripts/ci/browser-step-isolated.sh run .preflight-harness/scripts/preflight-shards.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
