@@ -1,20 +1,20 @@
 name: GIT-8 isolated Perf validation
 on:
   push:
-    branches: ['verify/git8-perf-2620']
+    branches: ['verify/git8-perf-d06f933-20261218']
 permissions:
   contents: read
 jobs:
   isolated-perf-validation:
-    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.event_name == 'push' && github.ref == 'refs/heads/verify/git8-perf-2620'
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.event_name == 'push' && github.ref == 'refs/heads/verify/git8-perf-d06f933-20261218'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
-      PERF_CANDIDATE_SHA: '0ea19d6f537d06aa90c2db281bcc45d6cc30fe1a'
+      PERF_CANDIDATE_SHA: 'd06f933b99263a8dd54b0182494011cd558f9dac'
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
-          ref: '0ea19d6f537d06aa90c2db281bcc45d6cc30fe1a'
+          ref: 'd06f933b99263a8dd54b0182494011cd558f9dac'
           persist-credentials: false
       - name: Verify pinned candidate and record identifiers
         shell: bash
@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - run: npx playwright install --with-deps
+      - run: npx --no-install playwright install --with-deps chromium
       - name: Test fail-closed controls
         run: node --test scripts/ci/perf-isolation.spec.mjs
       - name: Isolated Perf measurement
