@@ -115,14 +115,26 @@ jobs:
       - name: Summarize act warning check
         if: ${{ failure() }}
         run: node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-smoke.json
-      - name: Upload test coverage on failure
+      - name: Summarize coverage counts on failure
         if: failure() && (github.event_name != 'pull_request' || github.event.pull_request.draft == false)
-        uses: actions/upload-artifact@v4
-        with:
-          name: vitest-coverage-${{ github.run_number }}
-          path: coverage/
-          retention-days: 7
-          if-no-files-found: ignore
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const out = process.env.GITHUB_STEP_SUMMARY;
+          let counts;
+          try {
+            const { total } = JSON.parse(readFileSync('coverage/coverage-summary.json', 'utf8'));
+            const fields = ['lines', 'statements', 'functions', 'branches'];
+            if (fields.every(name => {
+              const row = total?.[name];
+              return Number.isSafeInteger(row?.covered) && Number.isSafeInteger(row?.total)
+                && row.covered >= 0 && row.covered <= row.total;
+            })) {
+              counts = fields.map(name => '- ' + name + ': ' + total[name].covered + '/' + total[name].total);
+            }
+          } catch { /* No usable aggregate; do not publish raw coverage. */ }
+          appendFileSync(out, ['## Unit coverage', ...(counts ?? ['Coverage counts unavailable.']), ''].join('\n'));
+          JS
 
   nav-integrity:
     name: Navigation & Router Integrity

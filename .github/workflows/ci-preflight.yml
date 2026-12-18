@@ -213,15 +213,20 @@ jobs:
 
   e2e:
     name: E2E (Playwright, opt-in)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: [preflight, schedule-unit]
     timeout-minutes: 45
     if: contains(github.event.pull_request.labels.*.name, 'e2e')
+    permissions:
+      contents: read
+    env:
+      BROWSER_CI_PROFILE: preflight
 
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.ref || github.sha }}
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -233,14 +238,13 @@ jobs:
       - run: npx playwright install --with-deps
         name: Install Playwright browsers
 
-      - run: npm run test:e2e -- --reporter=line
-        name: Playwright smoke
+      - name: Verify Preflight isolation launcher contract
+        run: node --test scripts/ci/__tests__/preflight-browser-test.node-check.mjs
 
-      - name: Upload Playwright artifacts
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-artifacts
-          path: |
-            test-results/**
-            playwright-report/**
+      - name: Verify isolated browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Playwright E2E (isolated)
+        run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/preflight-browser-test.sh
+      - name: Clean isolated browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
