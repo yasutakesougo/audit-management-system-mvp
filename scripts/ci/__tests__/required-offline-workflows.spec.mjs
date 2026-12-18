@@ -10,7 +10,8 @@ import { createRequire } from 'node:module';
 const { test } = process.env.VITEST ? await import('vitest') : await import('node:test');
 const require = createRequire(import.meta.url);
 const { load } = require('js-yaml');
-// Immutable semantic snapshots of the authorized baseline; no Git history needed.
+// Semantic snapshots: original checks retained, approved isolated steps pinned.
+const isolatedOnEveryEvent = new Set(['csp', 'schedule']);
 const legacy = {
   "test-csp.yml": {
     "events": {
@@ -21,7 +22,7 @@ const legacy = {
       },
       "pull_request": null
     },
-    "stepsSha256": "12e5e55e9136cd91c99c5be54ceec87c51f78fb4204312c07654cce14e92c415"
+    "stepsSha256": "abb3184ef4ba5c0766de431a58b4ea9dc00d1c75f2917d51e8bd8535294a3fdd"
   },
   "fast-lane.yml": {
     "events": {
@@ -37,7 +38,7 @@ const legacy = {
         ]
       }
     },
-    "stepsSha256": "c482fdbee18c09fb6c983e19cd5dbc03236d0f27754c519fd99005b3a76c0ce9"
+    "stepsSha256": "e8dfc81e8d399965bde1a51fa2f742f2a08af93d0da6be3334aeed5d5c53d421"
   },
   "label-schema-changes.yml": {
     "events": {
@@ -67,7 +68,7 @@ const legacy = {
       "push": null,
       "pull_request": null
     },
-    "stepsSha256": "194bc8cc84a058cdcce093a945c9895387fa39a9635db5acb546511a1920b9ed"
+    "stepsSha256": "fa44dbaef987d354356256372247fa3d375526eab640ab69f4e7dbdf110f1205"
   },
   "test.yml": {
     "events": {
@@ -98,7 +99,7 @@ const legacy = {
         }
       }
     },
-    "stepsSha256": "b21294dde4213fe2f81556b304e87d5e7a253271ee4923cd5a6633d2111ad1dc"
+    "stepsSha256": "b748cb565d95f2f607dccff2da4bd7a0ad98f32729acc470b9d5b710319f582c"
   }
 };
 const specs = [
@@ -148,7 +149,7 @@ for (const [file, name] of specs) {
     const steps = wf.jobs[name].steps.filter(s => !s.uses?.startsWith('actions/checkout@') && s.name !== 'Configure manual offline runtime');
     assert.equal(hashSteps(steps), old.stepsSha256, `${name}: existing validation steps changed`);
   });
-  if (name !== 'label') test(`${name}: offline flags precede build/server/test and no credentials enter manual path`, () => {
+  if (name !== 'label' && !isolatedOnEveryEvent.has(name)) test(`${name}: offline flags precede build/server/test and no credentials enter manual path`, () => {
     const job = manualJob(get(file), name);
     const configure = job.steps.findIndex(s => s.name === 'Configure manual offline runtime');
     assert.ok(configure >= 0);
@@ -242,7 +243,7 @@ test('quality: audit reports failure even if the three test steps passed but lin
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-for (const [file, name] of specs.filter(([, name]) => name !== 'label')) {
+for (const [file, name] of specs.filter(([, name]) => name !== 'label' && !isolatedOnEveryEvent.has(name))) {
   test(`${name}: offline environment also covers only the bound eligible PR event`, () => {
     const job = manualJob(get(file), name);
     const setup = job.steps.find(step => step.name === 'Configure manual offline runtime');
@@ -288,15 +289,64 @@ test('CI: Index Audit is excluded for all pull requests and retained for push, w
     steps.splice(setup, 1);
   }
   delete audit.if;
-  assert.equal(hashSteps(wf), 'cd985b6ac7cbfc9a8c95d0fb9bf2666f8d9f7d667ff5091c5ceea2ac670049f4');
+  assert.equal(hashSteps(wf), 'dceda479c5a600718573abac5457462eff9fe554e040a57d76ed06ad9b90bfce');
 });
 
-test('schedule: hotfix branch push remains restricted to the offline runtime', () => {
-  const wf = get('test-schedule.yml');
-  const push = { event_name: 'push', repository: targetPr.repository, ref: 'refs/heads/hotfix/kiosk-procedure-early-display', event: {} };
-  const setup = wf.jobs.schedule.steps.find(step => step.name === 'Configure manual offline runtime');
-  assert.equal(condition(setup.if, push), true);
-  for (const other of [{ ...push, ref: 'refs/heads/main' }, { ...push, ref: 'refs/heads/other' }, { ...push, repository: 'other/repo' }]) {
-    assert.equal(condition(setup.if, other), false);
+test('CSP and schedule execute their original targets inside isolation on every existing event', () => {
+  const csp = get('test-csp.yml').jobs.csp;
+  const cspSetup = csp.steps.findIndex(s => s.run === 'bash scripts/ci/browser-step-isolated.sh setup');
+  const cspRun = csp.steps.findIndex(s => s.run === 'bash scripts/ci/browser-step-isolated.sh run scripts/ci/csp-browser-test.sh');
+  assert.ok(cspSetup >= 0 && cspRun > cspSetup);
+  assert.ok(!csp.steps[cspSetup].if && !csp.steps[cspRun].if);
+  const cspRunner = fs.readFileSync('scripts/ci/csp-browser-test.sh', 'utf8');
+  assert.match(cspRunner, /export VITE_E2E=0/);
+  assert.match(cspRunner, /npm run test:csp/);
+  assert.match(cspRunner, /stats\?\.expected !== 1/);
+  assert.match(cspRunner, /stats\.skipped !== 0/);
+  const schedule = get('test-schedule.yml').jobs.schedule;
+  assert.ok(schedule.steps.some(s => s.run === 'npm run test:schedule:unit' && !s.if));
+  assert.ok(schedule.steps.some(s => s.run === 'bash scripts/ci/run-perf-isolated.sh schedule' && !s.if));
+  const runner = fs.readFileSync('scripts/ci/perf-isolation.mjs', 'utf8');
+  assert.match(runner, /tests\/e2e\/schedule-week\.aria\.smoke\.spec\.ts/);
+  assert.match(runner, /STOP3_BROWSER_VALIDATION_FAILED/);
+});
+
+test('Canary runs the isolated browser and LHCI gate and publishes only narrow evidence', () => {
+  const job = get('test.yml').jobs.canary;
+  assert.equal(job.if, "github.ref == 'refs/heads/main' || github.event_name == 'pull_request'");
+  assert.equal(job.needs, 'quality');
+  assert.deepEqual(job.permissions, { contents: 'read' });
+  assert.doesNotMatch(JSON.stringify(job), /secrets\.|vars\.|temporary-public-storage|NOTIFY_WEBHOOK_URL/);
+  const checkout = job.steps.find(s => s.uses?.startsWith('actions/checkout@'));
+  assert.equal(checkout.with['persist-credentials'], false);
+  const check = job.steps.find(s => s.id === 'isolated_canary');
+  assert.equal(check.run, 'bash scripts/ci/run-perf-isolated.sh canary');
+  assert.equal(check.env.PERF_CANDIDATE_SHA, '${{ github.sha }}');
+  assert.ok(!check.if && !check['continue-on-error']);
+  const uploads = job.steps.filter(s => s.uses?.startsWith('actions/upload-artifact@'));
+  assert.equal(uploads.length, 1);
+  assert.equal(uploads[0].with.path, check.env.PERF_EVIDENCE);
+  assert.equal(uploads[0].with['if-no-files-found'], 'error');
+});
+
+test('automatic Index Audit uses the offline fixture and does not receive credentials', () => {
+  const audit = get('ci.yml').jobs.typecheck.steps.find(s => s.id === 'index_audit');
+  assert.equal(audit.env, undefined);
+  assert.match(audit.run, /env -i .*scripts\/ops\/index-audit\.ts --offline/);
+  assert.ok(!audit['continue-on-error']);
+});
+
+test('automatic warning failures publish a numeric summary without issues-write permission', () => {
+  const checks = [
+    [get('test.yml').jobs.quality, 'required'],
+    [get('test.yml').jobs.quality_extended, 'full'],
+    [get('ci.yml').jobs['unit-test-shard'], 'ci'],
+    [Object.values(get('smoke.yml').jobs).find(job => job.steps?.some(s => s.run?.includes('/tmp/act-warnings-smoke.json'))), 'smoke'],
+  ];
+  for (const [job, kind] of checks) {
+    assert.equal(job.permissions.issues, undefined);
+    assert.ok(job.steps.some(s => s.run?.includes('check-act-warnings.mjs')));
+    assert.ok(job.steps.some(s => s.run === `node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-${kind}.json`));
+    assert.doesNotMatch(JSON.stringify(job.steps), /create-act-warning-issue\.mjs/);
   }
 });

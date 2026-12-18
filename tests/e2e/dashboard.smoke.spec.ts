@@ -58,11 +58,9 @@ test.describe('Dashboard smoke', () => {
     const handoff = page.getByTestId(TESTIDS['dashboard-handoff-summary']);
     await expect(handoff).toBeVisible();
 
-    const handoffButton = handoff.getByRole('button', {
-      name: /タイムラインを開く|申し送りをもっと見る/,
-    });
-    await expect(handoffButton).toBeVisible();
-    await handoffButton.click();
+    const handoffLink = handoff.getByRole('link', { name: '一覧', exact: true });
+    await expect(handoffLink).toBeVisible();
+    await handoffLink.click();
     await expect(page).toHaveURL(/\/handoff-timeline/);
   });
 

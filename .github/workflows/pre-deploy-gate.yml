@@ -2,23 +2,26 @@ name: pre-deploy-gate
 
 on:
   workflow_dispatch:
+    inputs:
+      verify_production_config:
+        description: Check configured MSAL identifiers for presence (no production connection)
+        type: boolean
+        default: false
   push:
     branches:
       - main
 
+permissions:
+  contents: read
+
 jobs:
   predeploy-gate:
     runs-on: ubuntu-latest
-
-    env:
-      VITE_SP_ENABLED: '1'
-      VITE_APP_ENV: 'production'
-      VITE_MSAL_CLIENT_ID: ${{ secrets.VITE_MSAL_CLIENT_ID != '' && secrets.VITE_MSAL_CLIENT_ID || secrets.AAD_APP_ID }}
-      VITE_MSAL_TENANT_ID: ${{ secrets.VITE_MSAL_TENANT_ID != '' && secrets.VITE_MSAL_TENANT_ID || secrets.AAD_TENANT_ID }}
-
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -35,95 +38,41 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Validate production env
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [ "${VITE_SP_ENABLED:-}" != "1" ]; then
-            echo "❌ CRITICAL: VITE_SP_ENABLED must be 1"
-            exit 1
-          fi
-
-          if [ "${VITE_APP_ENV:-}" != "production" ]; then
-            echo "❌ CRITICAL: VITE_APP_ENV must be production"
-            exit 1
-          fi
-
-          echo "✅ production env looks valid"
-
-      - name: Validate MSAL configuration (auth guard safety)
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          # Without MSAL config, guardResolution.ts sets shouldBypass=true
-          # which disables ALL authentication guards (ProtectedRoute, AdminGate, RequireAudience)
-
-          if [ -z "${VITE_MSAL_CLIENT_ID:-}" ]; then
-            echo "❌ CRITICAL: VITE_MSAL_CLIENT_ID is required (auth guards disabled without it)"
-            exit 1
-          fi
-
-          if echo "${VITE_MSAL_CLIENT_ID}" | grep -qi 'dummy'; then
-            echo "❌ CRITICAL: VITE_MSAL_CLIENT_ID contains 'dummy' — not a real AAD app"
-            exit 1
-          fi
-
-          if [ -z "${VITE_MSAL_TENANT_ID:-}" ]; then
-            echo "❌ CRITICAL: VITE_MSAL_TENANT_ID is required (auth guards disabled without it)"
-            exit 1
-          fi
-
-          if echo "${VITE_MSAL_TENANT_ID}" | grep -qi 'dummy'; then
-            echo "❌ CRITICAL: VITE_MSAL_TENANT_ID contains 'dummy' — not a real AAD tenant"
-            exit 1
-          fi
-
-          echo "✅ MSAL configuration validated — auth guards will enforce properly"
-
       - name: Check hardcoded demo mode in repository factories
         shell: bash
         run: |
           set -euo pipefail
+          grep_status=0
+          grep -rE "forceKind:[[:space:]]*['\"]demo['\"]" src/features --include='*repositoryFactory.ts' --include='*RepositoryFactory.ts' >/dev/null 2>&1 || grep_status=$?
+          case "$grep_status" in
+            0) echo "Hardcoded demo mode found in repositoryFactory"; exit 1 ;;
+            1) echo "No hardcoded demo mode found" ;;
+            *) echo "Repository factory check could not complete"; exit 1 ;;
+          esac
 
-          # Search for potential hardcoded demo mode
-          if grep -R "forceKind: 'demo'" src/features --include="*repositoryFactory.ts"; then
-            echo "❌ CRITICAL: Hardcoded demo mode found in repositoryFactory"
-            exit 1
-          fi
+      - name: Record source gate scope
+        run: |
+          echo 'Production configuration: not verified by this source gate.' >> "$GITHUB_STEP_SUMMARY"
+          echo 'Nightly Patrol evidence is separate; no operational artifacts are uploaded here.' >> "$GITHUB_STEP_SUMMARY"
 
-          if grep -R 'forceKind: "demo"' src/features --include="*repositoryFactory.ts"; then
-            echo "❌ CRITICAL: Hardcoded demo mode found in repositoryFactory"
-            exit 1
-          fi
-
-          echo "✅ no hardcoded demo mode found"
-
-      - name: Run Nightly Patrol
-        run: node scripts/ops/nightly-patrol.mjs
-
-      - name: Check fresh Nightly artifacts
+  production-config-check:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.verify_production_config == true
+    needs: [predeploy-gate]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate configured identifier presence only
         shell: bash
+        env:
+          VITE_MSAL_CLIENT_ID: ${{ secrets.VITE_MSAL_CLIENT_ID || secrets.AAD_APP_ID }}
+          VITE_MSAL_TENANT_ID: ${{ secrets.VITE_MSAL_TENANT_ID || secrets.AAD_TENANT_ID }}
         run: |
           set -euo pipefail
-
-          TODAY="$(date +%F)"
-
-          test -f "docs/nightly-patrol/${TODAY}.md" || {
-            echo "❌ CRITICAL: missing docs/nightly-patrol/${TODAY}.md"
-            exit 1
+          valid() {
+            local value="$1"
+            [[ "$value" =~ [^[:space:]] && ! "${value,,}" =~ dummy ]]
           }
-
-          test -f "docs/nightly-patrol/${TODAY}.json" || {
-            echo "❌ CRITICAL: missing docs/nightly-patrol/${TODAY}.json"
+          if ! valid "${VITE_MSAL_CLIENT_ID:-}" || ! valid "${VITE_MSAL_TENANT_ID:-}"; then
+            echo 'MSAL identifier presence check failed.'
             exit 1
-          }
-
-          echo "✅ fresh nightly artifacts found"
-
-      - name: Upload Nightly artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: nightly-patrol-${{ github.run_id }}
-          path: docs/nightly-patrol/
+          fi
+          echo 'MSAL identifiers are configured; live authentication was not verified.'

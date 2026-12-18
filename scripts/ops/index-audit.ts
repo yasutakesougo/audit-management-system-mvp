@@ -25,8 +25,6 @@ function loadEnv() {
     }
   }
 }
-loadEnv();
-
 type IndexPressureStatus = 'missing_index' | 'indexed_with_drift' | 'indexed';
 type IndexPressureSeverity = 'ok' | 'watch' | 'action_required' | 'critical';
 
@@ -98,9 +96,12 @@ function writeReport(report: IndexPressureReport) {
 
 // --- 2. Dynamic Import ---
 async function main() {
-  const isJson = process.argv.includes('--json');
+  const args = process.argv.slice(2);
+  if (args.some(arg => arg !== '--json' && arg !== '--offline')) throw new Error('Unknown index audit argument');
+  const isJson = args.includes('--json');
+  const offline = args.includes('--offline');
+  if (!offline) loadEnv();
   const { KNOWN_REQUIRED_INDEXED_FIELDS } = await import('../../src/features/sp/health/indexAdvisor/spIndexKnownConfig');
-  const { ensureConfig } = await import('../../src/lib/sp/config');
   const { SP_LIST_REGISTRY } = await import('../../src/sharepoint/spListRegistry');
 
   const report: IndexPressureReport = {
@@ -109,33 +110,44 @@ async function main() {
     results: [],
   };
 
-  const token = normalizeSharePointBearerToken(process.env.SP_TOKEN || process.env.VITE_SP_TOKEN);
-  if (!token) {
-    if (isJson) {
-      console.log(JSON.stringify({ error: "SP_TOKEN is not set" }));
-    } else {
-      console.error("❌ SP_TOKEN is not set.");
+  const allAdvisorLists = Object.keys(KNOWN_REQUIRED_INDEXED_FIELDS);
+  let fixture: Record<string, string[]> | undefined;
+  let token = '';
+  let apiBaseUrl = '';
+  if (offline) {
+    const raw: unknown = JSON.parse(fs.readFileSync(
+      path.resolve(process.cwd(), 'tests/unit/fixtures/indexAuditIndexedFields.json'), 'utf8',
+    ));
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)
+        || Object.keys(raw).length !== allAdvisorLists.length
+        || !allAdvisorLists.every(title => {
+          if (!Object.hasOwn(raw, title)) return false;
+          const fields: unknown = (raw as Record<string, unknown>)[title];
+          return Array.isArray(fields)
+            && fields.every(name => typeof name === 'string' && name.length > 0 && name === name.trim())
+            && new Set(fields).size === fields.length;
+        })) {
+      throw new Error('Offline index fixture has invalid or incomplete list coverage');
     }
-    writeReport(report);
-    process.exit(1);
-  }
-
-  let config;
-  try {
-    config = ensureConfig();
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (isJson) {
-      console.log(JSON.stringify({ error: `Config failed: ${msg}` }));
-    } else {
-      console.error(`❌ Configuration error: ${msg}`);
+    fixture = raw as Record<string, string[]>;
+    if (!isJson) console.log('Synthetic index fixture only; production indexes not verified.');
+  } else {
+    token = normalizeSharePointBearerToken(process.env.SP_TOKEN || process.env.VITE_SP_TOKEN) ?? '';
+    if (!token) {
+      if (isJson) console.log(JSON.stringify({ error: 'SP_TOKEN is not set' }));
+      else console.error('❌ SP_TOKEN is not set.');
+      writeReport(report);
+      process.exit(1);
     }
-    process.exit(1);
-  }
-
-  const apiBaseUrl = config.baseUrl;
-  if (!isJson) {
-    console.log("--- SharePoint Index Governance Audit (Drift-Aware Mode) ---");
+    const { ensureConfig } = await import('../../src/lib/sp/config');
+    try {
+      apiBaseUrl = ensureConfig().baseUrl;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isJson) console.log(JSON.stringify({ error: `Config failed: ${msg}` }));
+      else console.error(`❌ Configuration error: ${msg}`);
+      process.exit(1);
+    }
   }
 
   const results: any[] = [];
@@ -143,8 +155,6 @@ async function main() {
   
   // Dynamic mapping: KNOWN_REQUIRED_INDEXED_FIELDS keys are List Titles (usually)
   // We need to find the registry entry that resolves to that title.
-  const allAdvisorLists = Object.keys(KNOWN_REQUIRED_INDEXED_FIELDS);
-  
   for (const advisorTitle of allAdvisorLists) {
     // Attempt to find registry entry by displayName or by resolving its title
     const listDef = (SP_LIST_REGISTRY as any[]).find(l => {
@@ -157,6 +167,7 @@ async function main() {
     });
 
     if (!listDef) {
+      if (offline) throw new Error("Offline index fixture has an unresolved advisor list: " + advisorTitle);
       if (!isJson) console.log(`\n⚠️ Warning: No registry entry found for advisor list "${advisorTitle}". Skipping.`);
       continue;
     }
@@ -168,24 +179,33 @@ async function main() {
 
     if (!isJson) console.log(`\nList: ${listDef.displayName} (${resolvedTitle})`);
     
-    // Fetch physical indexes
-    const url = `${apiBaseUrl}/lists/${listAccessor}/fields?$filter=Indexed eq true&$select=InternalName,Title`;
-    const res = await fetch(url, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json;odata=nometadata',
-      },
-    });
+    let currentIndexedNames: Set<string>;
+    if (offline) {
+      const fields = fixture?.[advisorTitle];
+      if (!fields) throw new Error('Offline index fixture is incomplete');
+      if (KNOWN_REQUIRED_INDEXED_FIELDS[advisorTitle]?.length === 0) throw new Error('Offline advisor list has no rules');
+      currentIndexedNames = new Set(fields);
+    } else {
+      // Fetch physical indexes
+      const url = `${apiBaseUrl}/lists/${listAccessor}/fields?$filter=Indexed eq true&$select=InternalName,Title`;
+      const res = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json;odata=nometadata',
+        },
+      });
     
-    if (!res.ok) {
-      console.error(`  ❌ Failed to fetch indexes for ${resolvedTitle}: ${res.status}`);
-      auditFailed = true;
-      continue;
+      if (!res.ok) {
+        console.error(`  ❌ Failed to fetch indexes for ${resolvedTitle}: ${res.status}`);
+        auditFailed = true;
+        continue;
+      }
+    
+      const data = await res.json() as { value: { InternalName: string; Title: string }[] };
+      currentIndexedNames = new Set(data.value.map(f => f.InternalName));
+    
     }
-    
-    const data = await res.json() as { value: { InternalName: string; Title: string }[] };
-    const currentIndexedNames = new Set(data.value.map(f => f.InternalName));
-    
+
     if (!isJson) console.log(`  Current Physical Indexes (${currentIndexedNames.size}/20)`);
     
     // REQUIRED Check with Drift-Awareness (checking candidates)
@@ -236,10 +256,10 @@ async function main() {
   }
 
   if (isJson) {
-    console.log(JSON.stringify(results, null, 2));
+    console.log(JSON.stringify(offline ? { mode: "offline-fixture", productionVerified: false, results } : results, null, 2));
   }
 
-  writeReport(report);
+  if (!offline) writeReport(report);
   if (auditFailed) process.exitCode = 1;
 }
 

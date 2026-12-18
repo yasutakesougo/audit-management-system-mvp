@@ -58,7 +58,7 @@ env:
 jobs:
   select-deep-lanes:
     name: Select deep lanes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     outputs:
       matrix: ${{ steps.emit.outputs.matrix }}
     steps:
@@ -107,20 +107,32 @@ jobs:
   deep-tests-chromium:
     name: Deep Tests (Chromium) / ${{ matrix.lane }}
     needs: select-deep-lanes
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
       contents: read
-      checks: write
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.select-deep-lanes.outputs.matrix) }}
+
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: ${{ matrix.skip_sharepoint }}
+      DEEP_FORCE_SHAREPOINT: ${{ matrix.force_sharepoint }}
+      DEEP_DATA_PROVIDER: ${{ matrix.data_provider }}
+      DEEP_DEMO_MODE: ${{ matrix.demo_mode }}
+      DEEP_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
+      PLAYWRIGHT_WEB_SERVER_COMMAND: "false"
+      PLAYWRIGHT_SKIP_BUILD: "1"
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -165,6 +177,10 @@ jobs:
           echo "DEEP_PREVIEW_ENV=${{ matrix.preview_env }}" >> "$GITHUB_ENV"
           echo "DEEP_TIMEZONE=${{ matrix.timezone }}" >> "$GITHUB_ENV"
 
+      - name: Establish verified loopback-only namespace
+        id: browser_isolation
+        run: bash scripts/ci/browser-step-isolated.sh setup
+
       - name: Build application (preview mode)
         id: build_preview
         env:
@@ -181,29 +197,13 @@ jobs:
           VITE_FEATURE_SCHEDULES: '1'
           VITE_FEATURE_SCHEDULES_WEEK_V2: '1'
         run: |
-          npm run build
-          node --input-type=module <<'NODE'
-          import { writeFileSync } from 'node:fs';
-          const runtime = {
-            VITE_DEMO_MODE: process.env.VITE_DEMO_MODE,
-            VITE_E2E: process.env.VITE_E2E,
-            VITE_SKIP_LOGIN: process.env.VITE_SKIP_LOGIN,
-            VITE_E2E_MSAL_MOCK: process.env.VITE_E2E_MSAL_MOCK,
-            VITE_E2E_FORCE_SCHEDULES_WRITE: process.env.VITE_E2E_FORCE_SCHEDULES_WRITE,
-            VITE_SKIP_SHAREPOINT: process.env.VITE_SKIP_SHAREPOINT,
-            VITE_FORCE_SHAREPOINT: process.env.VITE_FORCE_SHAREPOINT,
-            VITE_DATA_PROVIDER: process.env.VITE_DATA_PROVIDER,
-            VITE_FEATURE_USERS_SP: process.env.VITE_FEATURE_USERS_SP,
-            VITE_FEATURE_SCHEDULES: process.env.VITE_FEATURE_SCHEDULES,
-            VITE_FEATURE_SCHEDULES_WEEK_V2: process.env.VITE_FEATURE_SCHEDULES_WEEK_V2,
-            VITE_SCHEDULES_TZ: process.env.VITE_SCHEDULES_TZ,
-            VITE_SP_RESOURCE: 'https://contoso.sharepoint.com',
-            VITE_SP_SITE_RELATIVE: '/sites/Audit',
-            VITE_MSAL_CLIENT_ID: '00000000-0000-0000-0000-000000000000',
-            VITE_MSAL_TENANT_ID: '00000000-0000-0000-0000-000000000000',
-          };
-          writeFileSync('dist/env.runtime.json', `${JSON.stringify(runtime, null, 2)}\n`, 'utf8');
-          NODE
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          npm run build -- --config vite.ci-loopback.config.ts
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
 
       - name: Start preview server
         id: start_preview
@@ -216,13 +216,23 @@ jobs:
           VITE_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
           VITE_SCHEDULES_TZ: ${{ matrix.timezone }}
         run: |
-          echo "Starting preview for lane=${{ matrix.lane }} preview_env=${{ matrix.preview_env }} runtime_mode=${{ matrix.runtime_mode }} tz=${{ matrix.timezone }}"
-          nohup npm run preview -- --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-preview.log 2>&1 &
-          echo "Preview server starting on port 5173"
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-preview.log 2>&1 < /dev/null &
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
 
       - name: Wait for preview server
         id: wait_preview
-        run: npx wait-on http://127.0.0.1:5173 --timeout 60000
+        run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
 
       - name: Validate lane runtime contract
         id: validate_lane_runtime
@@ -233,6 +243,9 @@ jobs:
           EXPECT_DATA_PROVIDER: ${{ matrix.data_provider }}
           EXPECT_FEATURE_USERS_SP: ${{ matrix.feature_users_sp }}
         run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
           runtime_file="$(mktemp)"
           curl -fsS http://127.0.0.1:5173/env.runtime.json > "$runtime_file"
           node - <<'NODE' "$runtime_file"
@@ -256,7 +269,8 @@ jobs:
             process.exit(1);
           }
           NODE
-
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
       - name: Resolve complete lane spec coverage
         id: resolve_lane_specs
         env:
@@ -273,17 +287,27 @@ jobs:
 
       - name: Capture bootstrap diagnostics
         id: bootstrap_diagnostics
-        if: always()
-        run: node scripts/ci/collect-e2e-bootstrap-diagnostics.mjs
+        if: steps.browser_isolation.outcome == 'success' && steps.validate_lane_runtime.outcome == 'success'
+        run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          mkdir -p "$BOOTSTRAP_DIAG_DIR"
+          node scripts/ci/collect-e2e-bootstrap-diagnostics.mjs > "$BOOTSTRAP_DIAG_DIR/collector.log" 2>&1 || true
+          node scripts/ci/redact-deep-bootstrap.mjs "$BOOTSTRAP_DIAG_DIR" reports/e2e-bootstrap
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
         env:
           BOOTSTRAP_DIAG_URL: http://127.0.0.1:5173/schedules/week?tab=week
-          BOOTSTRAP_DIAG_DIR: reports/e2e-bootstrap
+          BOOTSTRAP_DIAG_DIR: reports/e2e-bootstrap-private
         continue-on-error: true
 
       - name: Run deep E2E tests (non-smoke)
         id: deep_tests
         shell: bash
         env:
+          DEEP_TEST_PATTERN: ${{ github.event_name == 'workflow_dispatch' && inputs.test_pattern || '' }}
           TZ: ${{ matrix.timezone }}
           PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
           PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
@@ -302,9 +326,13 @@ jobs:
           VITE_FEATURE_SCHEDULES: '1'
           VITE_FEATURE_SCHEDULES_WEEK_V2: '1'
         run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
           mapfile -t TEST_PATTERNS < lane-specs.txt
-          if [ -n "${{ github.event.inputs.test_pattern }}" ] && [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TEST_PATTERNS=("${{ github.event.inputs.test_pattern }}")
+          if [ -n "$DEEP_TEST_PATTERN" ]; then
+            [[ "$DEEP_TEST_PATTERN" != -* ]]
+            TEST_PATTERNS=("$DEEP_TEST_PATTERN")
             echo "Custom dispatch pattern overrides lane ownership for execution only."
           fi
 
@@ -319,6 +347,8 @@ jobs:
             --project=chromium \
             --grep-invert "smoke|@live-sp" \
             --retries=2
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
         continue-on-error: true
 
       - name: Generate Deep E2E taxonomy
@@ -429,31 +459,22 @@ jobs:
           echo "Classification: \`${classification}\`" >> $GITHUB_STEP_SUMMARY
           echo "Reason: ${reason}" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo '```json' >> $GITHUB_STEP_SUMMARY
-          cat deep-cancel-audit.json >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
 
-      - name: Upload Playwright HTML report
+      - name: Stage sanitized lane evidence
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: playwright-report/
-          retention-days: 14
-          if-no-files-found: warn
-
-      - name: Upload test results
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: test-results-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: |
-            test-results/
-            playwright-report/
-            deep-cancel-audit.json
-            reports/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
-          retention-days: 14
-          if-no-files-found: warn
+        run: |
+          set -euo pipefail
+          stage() {
+            local mode="$1" input="$2"
+            if [[ -f "$input" ]]; then
+              node scripts/ci/stage-deep-safe-evidence.mjs "$mode" "$input" "$RUNNER_TEMP/deep-safe/${input##*/}"
+            fi
+          }
+          stage junit "test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml"
+          stage result "test-results/results.json"
+          stage taxonomy "reports/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json"
+          stage coverage "reports/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json"
+          stage lane-audit "deep-cancel-audit.json"
 
       - name: Upload bootstrap diagnostics
         if: always()
@@ -461,8 +482,7 @@ jobs:
         with:
           name: e2e-bootstrap-diagnostics-${{ github.run_id }}-${{ matrix.artifact_suffix }}-${{ github.run_attempt }}
           path: |
-            reports/e2e-bootstrap/
-            /tmp/e2e-preview.log
+            reports/e2e-bootstrap/bootstrap-diagnostics.json
           retention-days: 14
           if-no-files-found: warn
 
@@ -471,7 +491,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: test-results/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml
+          path: ${{ runner.temp }}/deep-safe/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml
           retention-days: 14
           if-no-files-found: warn
 
@@ -480,7 +500,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: results-json-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: test-results/results.json
+          path: ${{ runner.temp }}/deep-safe/results.json
           retention-days: 14
           if-no-files-found: warn
 
@@ -489,7 +509,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: taxonomy-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: reports/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
+          path: ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
           retention-days: 14
           if-no-files-found: error
 
@@ -498,7 +518,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: reports/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
+          path: ${{ runner.temp }}/deep-safe/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
           retention-days: 14
           if-no-files-found: error
 
@@ -507,21 +527,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: cancel-audit-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: deep-cancel-audit.json
+          path: ${{ runner.temp }}/deep-safe/deep-cancel-audit.json
           retention-days: 14
           if-no-files-found: error
-
-      - name: Upload artifacts on partial failure
-        if: failure() || steps.deep_tests.outcome == 'failure'
-        uses: actions/upload-artifact@v4
-        with:
-          name: failure-artifacts-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: |
-            test-results/
-            playwright-report/
-            logs/
-          retention-days: 14
-          if-no-files-found: warn
 
       - name: Check for flaky tests
         if: always()
@@ -535,35 +543,22 @@ jobs:
               echo "⚠️ **Warning:** $retried_tests test(s) required retry" >> $GITHUB_STEP_SUMMARY
               echo "" >> $GITHUB_STEP_SUMMARY
               echo "Please investigate these potentially flaky tests:" >> $GITHUB_STEP_SUMMARY
-              find test-results -name "*-retry-*" -type d | sed 's/test-results\//- /' >> $GITHUB_STEP_SUMMARY || true
             else
               echo "✅ No test retries detected - all tests passed on first attempt" >> $GITHUB_STEP_SUMMARY
             fi
           fi
 
-      - name: Analyze flaky tests (detailed)
-        if: always()
-        env:
-          FLAKY_EXIT_ON: NEVER
-        run: node scripts/analyze-flaky-tests.mjs
-        continue-on-error: true
-
-      - name: Upload flaky test report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: flaky-test-report-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
-          path: reports/flaky-tests.md
-          retention-days: 30
-          if-no-files-found: ignore
-
       - name: Fail job if tests failed
         if: steps.deep_tests.outcome == 'failure'
         run: exit 1
 
+      - name: Remove isolated namespace
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+
   deep-lane-union-audit:
     name: Deep Lane Union Audit
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs:
       - deep-tests-chromium
       - deep-tests-integration
@@ -571,11 +566,24 @@ jobs:
     permissions:
       contents: read
       actions: read
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '1'
+      DEEP_FORCE_SHAREPOINT: '0'
+      DEEP_DATA_PROVIDER: 'memory'
+      DEEP_DEMO_MODE: '1'
+      DEEP_FEATURE_USERS_SP: '0'
+      PLAYWRIGHT_WEB_SERVER_COMMAND: "false"
+      PLAYWRIGHT_SKIP_BUILD: "1"
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+
     steps:
       - name: Checkout exact source head
         uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -586,8 +594,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Establish verified loopback-only namespace
+        id: browser_isolation
+        run: bash scripts/ci/browser-step-isolated.sh setup
+
       - name: Generate monolithic expected test identity inventory
         run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
           npx playwright test tests/e2e \
             --config=playwright.config.ts \
             --project=chromium \
@@ -595,9 +610,13 @@ jobs:
             --list \
             --reporter=json \
             > expected-deep-inventory.json
-
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
       - name: Generate expected Integration identity inventory
         run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
           npx playwright test \
             tests/e2e/dashboard-logic-integration.spec.ts \
             tests/e2e/cross-module-navigation.spec.ts \
@@ -607,7 +626,8 @@ jobs:
             --list \
             --reporter=json \
             > expected-integration-inventory.json
-
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
       - name: Download lane taxonomies
         uses: actions/download-artifact@v4
         with:
@@ -657,12 +677,17 @@ jobs:
         env:
           INTEGRATION_JOB_RESULT: ${{ needs.deep-tests-integration.result }}
         run: |
+          set -euo pipefail
+          node scripts/ci/stage-deep-safe-evidence.mjs inventory expected-deep-inventory.json expected-deep-safe.json
+          if [[ -f expected-integration-inventory.json ]]; then
+            node scripts/ci/stage-deep-safe-evidence.mjs inventory expected-integration-inventory.json expected-integration-safe.json
+          fi
           node scripts/ci/merge-deep-e2e-lanes.mjs \
             --root lane-artifacts \
             --expected-head-sha "$SOURCE_HEAD_SHA" \
-            --expected-inventory expected-deep-inventory.json \
+            --expected-inventory expected-deep-safe.json \
             --integration-root integration-artifacts \
-            --integration-expected-inventory expected-integration-inventory.json \
+            --integration-expected-inventory expected-integration-safe.json \
             --integration-artifact-name "integration-results-${{ github.run_number }}" \
             --integration-job-result "$INTEGRATION_JOB_RESULT" \
             --event-name "${{ github.event_name }}" \
@@ -685,34 +710,62 @@ jobs:
             echo "- Duplicate specs/test identities/failure keys: 0"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Stage sanitized union evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          stage() {
+            local mode="$1" input="$2"
+            if [[ -f "$input" ]]; then
+              node scripts/ci/stage-deep-safe-evidence.mjs "$mode" "$input" "$RUNNER_TEMP/deep-safe/${input##*/}"
+            fi
+          }
+          stage union "reports/deep-e2e-taxonomy-union-${{ github.run_id }}.json"
+          stage union "reports/deep-e2e-taxonomy-union-v3-${{ github.run_id }}.json"
+          stage union-coverage "reports/deep-e2e-coverage-union-${{ github.run_id }}.json"
+
       - name: Upload union taxonomy and coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: taxonomy-deep-union-${{ github.run_id }}
           path: |
-            reports/deep-e2e-taxonomy-union-${{ github.run_id }}.json
-            reports/deep-e2e-taxonomy-union-v3-${{ github.run_id }}.json
-            reports/deep-e2e-coverage-union-${{ github.run_id }}.json
-            expected-deep-inventory.json
-            expected-integration-inventory.json
+            ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-union-${{ github.run_id }}.json
+            ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-union-v3-${{ github.run_id }}.json
+            ${{ runner.temp }}/deep-safe/deep-e2e-coverage-union-${{ github.run_id }}.json
           retention-days: 14
           if-no-files-found: error
 
+      - name: Remove isolated namespace
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+
   deep-tests-integration:
     name: Deep Tests (Integration Scenarios)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.lane != 'transport-date-check')
     permissions:
       contents: read
-      checks: write
     
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '1'
+      DEEP_FORCE_SHAREPOINT: '0'
+      DEEP_DATA_PROVIDER: 'memory'
+      DEEP_DEMO_MODE: '1'
+      DEEP_FEATURE_USERS_SP: '0'
+      PLAYWRIGHT_WEB_SERVER_COMMAND: "false"
+      PLAYWRIGHT_SKIP_BUILD: "1"
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
+          persist-credentials: false
       
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -747,9 +800,29 @@ jobs:
         timeout-minutes: 10
         run: npx playwright install-deps chromium
       
+      - name: Establish verified loopback-only namespace
+        id: browser_isolation
+        run: bash scripts/ci/browser-step-isolated.sh setup
+
+      - name: Build and verify isolated integration preview
+        run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          npm run build -- --config vite.ci-loopback.config.ts
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > /tmp/e2e-preview.log 2>&1 < /dev/null &
+          node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
+
       - name: Run integration tests
         id: integration_tests
         run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
           echo "Running integration scenario tests..."
           npx playwright test tests/e2e/dashboard-logic-integration.spec.ts \
             tests/e2e/cross-module-navigation.spec.ts \
@@ -758,6 +831,8 @@ jobs:
             --project=chromium \
             --reporter=list,junit,html \
             --retries=1
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
         env:
           NODE_ENV: production
           PLAYWRIGHT_JUNIT_OUTPUT_FILE: 'test-results/junit-e2e-integration.xml'
@@ -785,18 +860,34 @@ jobs:
           );
           NODE
       
+      - name: Stage sanitized Integration evidence
+        if: always()
+        run: |
+          set -euo pipefail
+          stage() {
+            local mode="$1" input="$2"
+            if [[ -f "$input" ]]; then
+              node scripts/ci/stage-deep-safe-evidence.mjs "$mode" "$input" "$RUNNER_TEMP/deep-safe/${input##*/}"
+            fi
+          }
+          stage junit "test-results/junit-e2e-integration.xml"
+          stage integration-audit "integration-execution-audit.json"
+
       - name: Upload integration test artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: integration-results-${{ github.run_number }}
           path: |
-            test-results/
-            playwright-report/
-            integration-execution-audit.json
+            ${{ runner.temp }}/deep-safe/junit-e2e-integration.xml
+            ${{ runner.temp }}/deep-safe/integration-execution-audit.json
           retention-days: 14
           if-no-files-found: warn
       
       - name: Fail job if tests failed
         if: steps.integration_tests.outcome == 'failure'
         run: exit 1
+
+      - name: Remove isolated namespace
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup

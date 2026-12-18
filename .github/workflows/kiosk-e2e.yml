@@ -30,6 +30,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -59,22 +61,17 @@ jobs:
         timeout-minutes: 5
         run: npx playwright install-deps chromium
 
-      - name: Run Kiosk E2E tests
-        run: |
-          npm run -s test:e2e -- \
-            tests/e2e/kiosk-home-smoke.spec.ts \
-            tests/e2e/kiosk-user-selection.spec.ts \
-            tests/e2e/kiosk-procedure-list.spec.ts \
-            tests/e2e/kiosk-procedure-detail.spec.ts \
-            --project=chromium \
-            --workers=1
-
-      - name: Upload Playwright artifacts
+      - name: Verify browser network isolation
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Run Kiosk E2E tests in loopback-only namespace
+        run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/kiosk-browser-test.sh
+      - name: Clean up browser network isolation
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+      - name: Upload sanitized Kiosk E2E summary
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: kiosk-e2e-artifacts-${{ github.run_number }}
-          path: |
-            test-results
-            playwright-report
+          path: test-results/kiosk-ci-summary.json
           if-no-files-found: warn

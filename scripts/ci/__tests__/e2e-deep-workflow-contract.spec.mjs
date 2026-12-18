@@ -28,7 +28,7 @@ describe("E2E Deep workflow evidence contract", () => {
       workflow,
       /name: results-json-deep-\$\{\{ github\.run_id \}\}-\$\{\{ matrix\.artifact_suffix \}\}/,
     );
-    assert.match(workflow, /path: test-results\/results\.json/);
+    assert.match(workflow, /path: \$\{\{ runner\.temp \}\}\/deep-safe\/results\.json/);
     assert.match(
       workflow,
       /pattern: results-json-deep-\$\{\{ github\.run_id \}\}-\*/,
@@ -78,8 +78,6 @@ describe("E2E Deep workflow evidence contract", () => {
 
   it("uses always() for every lane evidence upload and preserves run identity", () => {
     const laneUploadNames = [
-      "playwright-report-deep",
-      "test-results-deep",
       "e2e-bootstrap-diagnostics",
       "junit-e2e-deep",
       "taxonomy-deep",
@@ -94,6 +92,15 @@ describe("E2E Deep workflow evidence contract", () => {
       );
     }
     assert.match(workflow, /name: e2e-bootstrap-diagnostics-\$\{\{ github\.run_id \}\}-\$\{\{ matrix\.artifact_suffix \}\}-\$\{\{ github\.run_attempt \}\}/);
+  });
+
+  it("uploads only explicitly staged files or previously redacted bootstrap diagnostics", () => {
+    const uploads = workflow.split(/(?=^      - name:)/m).filter(s => s.includes("uses: actions/upload-artifact"));
+    assert.equal(uploads.length, 8);
+    for (const block of uploads) {
+      assert.doesNotMatch(block, /path: *(?:test-results|playwright-report|dist|logs)|^ +expected-.*inventory\.json$/m);
+      assert.match(block, /runner\.temp \}\}\/deep-safe\/|reports\/e2e-bootstrap\/bootstrap-diagnostics\.json/);
+    }
   });
 
   it("collects all six cancellation audits, bootstrap diagnostics, attempts, inventories, and JUnit", () => {

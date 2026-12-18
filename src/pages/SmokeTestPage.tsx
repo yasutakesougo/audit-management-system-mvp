@@ -8,6 +8,7 @@ import { SpOrgRowSchema } from '../features/org/data/orgRowSchema';
 import { parseSpScheduleRows } from '../features/schedules/data/spRowSchema';
 import { SpUserMasterItemSchema } from '../features/users/schema';
 import { getAppConfig } from '../lib/env';
+import { resolveSmokeTestSharePointConfig, smokeTestApiUrl, withSmokeTestTarget } from './smokeTestSharePointConfig';
 import { checkAllLists, type HealthCheckSummary, type ListCheckStatus } from '../sharepoint/spListHealthCheck';
 
 export default function SmokeTestPage() {
@@ -18,8 +19,17 @@ export default function SmokeTestPage() {
     const [isHealthRunning, setIsHealthRunning] = useState(false);
 
     const log = (msg: string) => setLogs(prev => [...prev, msg]);
+    const [requestStop, setRequestStop] = useState<{ reason: string; key: string } | null>(null);
+    const config = resolveSmokeTestSharePointConfig();
+    const blocked = config.ok ? requestStop : config;
 
-    const runDiagnostic = async () => {
+    const getDiagnosticTarget = () => {
+        const target = resolveSmokeTestSharePointConfig();
+        setRequestStop(target.ok ? null : target);
+        return target;
+    };
+
+    const runDiagnostic = withSmokeTestTarget(getDiagnosticTarget, async (target) => {
         setIsRunning(true);
         setLogs(["・ｽ蝎ｫ Starting Live Data Smoke Test..."]);
 
@@ -37,7 +47,7 @@ export default function SmokeTestPage() {
             log(`隨ｨ繝ｻUsing account: ${account.username}`);
 
             const tokenResponse = await provider.acquireTokenSilent({
-                scopes: [env.VITE_SP_SCOPE_DEFAULT || "https://isogokatudouhome.sharepoint.com/AllSites.Read"],
+                scopes: [target.scope],
                 account: account
             });
 
@@ -71,16 +81,17 @@ export default function SmokeTestPage() {
                 },
             ];
 
-            for (const target of targets) {
-                log(`\n謳ｭ Checking List: ${target.name} (List: ${target.listName})...`);
-                const baseUrl = env.VITE_SP_RESOURCE + env.VITE_SP_SITE_RELATIVE + '/_api/web';
-                const url = `${baseUrl}/lists/getByTitle('${target.listName}')/items?$top=50`;
+            for (const list of targets) {
+                log(`\n謳ｭ Checking List: ${list.name} (List: ${list.listName})...`);
+                const url = smokeTestApiUrl(target, `/_api/web/lists/getByTitle('${list.listName}')/items?$top=50`);
 
 
 
                 try {
                     // eslint-disable-next-line no-restricted-globals -- 診断ページ: 意図的に低レベルで SP を直接叩く
                     const response = await fetch(url, {
+                        method: 'GET',
+                        redirect: 'error',
                         headers: {
                             'Authorization': `Bearer ${token}`,
                             'Accept': 'application/json;odata=nometadata'
@@ -100,11 +111,11 @@ export default function SmokeTestPage() {
                     const errors: { id: string | number; issues: Array<{ path: (string | number)[]; message: string }> }[] = [];
 
                     rawData.forEach((item: unknown) => {
-                        const schema: z.ZodTypeAny | null = typeof target.schema === 'function' ? null : target.schema as z.ZodTypeAny;
+                        const schema: z.ZodTypeAny | null = typeof list.schema === 'function' ? null : list.schema as z.ZodTypeAny;
 
-                        if (!schema && target.name === 'Schedules') {
+                        if (!schema && list.name === 'Schedules') {
                             try {
-                               const parsedFn = target.schema as (input: unknown) => unknown[];
+                               const parsedFn = list.schema as (input: unknown) => unknown[];
                                const parsed = parsedFn([item]);
                                if (parsed.length > 0) {
                                    passed++;
@@ -153,10 +164,10 @@ export default function SmokeTestPage() {
         } finally {
             setIsRunning(false);
         }
-    }
+    });
 
     // ── Health Check: 24-list existence check ──────────────────
-    const runHealthCheck = async () => {
+    const runHealthCheck = withSmokeTestTarget(getDiagnosticTarget, async (target) => {
         setIsHealthRunning(true);
         setHealthResult(null);
 
@@ -167,22 +178,22 @@ export default function SmokeTestPage() {
                 return;
             }
 
-            const env = getAppConfig();
             const account = accounts[0];
             const tokenResponse = await instance.acquireTokenSilent({
-                scopes: [env.VITE_SP_SCOPE_DEFAULT || 'https://isogokatudouhome.sharepoint.com/AllSites.Read'],
+                scopes: [target.scope],
                 account,
             });
             const token = tokenResponse.accessToken;
             // buildListCheckPath() returns paths like "/_api/web/lists/getbytitle('...')"
             // so the base must be the site URL only (without /_api/web suffix)
-            const siteBaseUrl = env.VITE_SP_RESOURCE + env.VITE_SP_SITE_RELATIVE;
 
             const fetcher = async (path: string, init?: RequestInit): Promise<Response> => {
-                const url = path.startsWith('http') ? path : `${siteBaseUrl}${path}`;
+                const url = smokeTestApiUrl(target, path);
                 // eslint-disable-next-line no-restricted-globals -- 診断ページ: Health Check の直接呼び出し
                 return fetch(url, {
                     ...init,
+                    method: 'GET',
+                    redirect: 'error',
                     headers: {
                         ...init?.headers as Record<string, string>,
                         Authorization: `Bearer ${token}`,
@@ -197,7 +208,7 @@ export default function SmokeTestPage() {
         } finally {
             setIsHealthRunning(false);
         }
-    };
+    });
 
     const statusIcon = (s: ListCheckStatus): string => {
         switch (s) {
@@ -245,9 +256,13 @@ export default function SmokeTestPage() {
                 </div>
             )}
 
+            {blocked && (
+                <p role="alert">SharePoint diagnostics unavailable ({blocked.reason}: {blocked.key}).</p>
+            )}
+
             <button
                 onClick={runDiagnostic}
-                disabled={isRunning}
+                disabled={isRunning || !!blocked}
                 style={{
                     padding: '0.75rem 1.5rem',
                     background: isRunning ? '#ccc' : '#0066cc',
@@ -264,7 +279,7 @@ export default function SmokeTestPage() {
 
             <button
                 onClick={runHealthCheck}
-                disabled={isHealthRunning}
+                disabled={isHealthRunning || !!blocked}
                 style={{
                     padding: '10px 20px',
                     fontSize: '14px',

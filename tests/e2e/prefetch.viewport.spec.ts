@@ -1,56 +1,64 @@
-import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { prepareHydrationApp } from './_helpers/hydrationHud';
+import { expectIntent, openPrefetchHud, prefetchFixturePath, prefetchSpans, setPrefetchOnline } from './_helpers/prefetchBrowser';
 
-const readSpanCount = (page: Page, key: string, source: string) =>
-  page.evaluate(({ key: targetKey, source: targetSource }) => {
-    const target = window as typeof window & { __PREFETCH_HUD__?: { spans?: Array<{ key: string; source: string }> } };
-    const spans = target.__PREFETCH_HUD__?.spans ?? [];
-    return spans.filter((span) => span.key === targetKey && span.source === targetSource).length;
-  }, { key, source });
-
-async function ensureHudVisible(page: Page) {
-  const hud = page.getByTestId('prefetch-hud');
-  const hudToggle = page.getByTestId('prefetch-hud-toggle');
-  const [hudCount, toggleCount] = await Promise.all([hud.count(), hudToggle.count()]);
-
-  if (hudCount === 0 && toggleCount === 0) {
-    test.skip(true, 'Prefetch HUD devtools are disabled in this environment');
-  }
-
-  if (hudCount === 0 && toggleCount > 0) {
-    await hudToggle.click();
-  }
-
-  await expect(hud).toBeVisible();
-  return hud;
+function viewportHits(spans: Awaited<ReturnType<typeof prefetchSpans>>, key: string) {
+  return spans.filter((entry) => entry.key === key && entry.source === 'viewport' &&
+    (entry.status === 'completed' || entry.status === 'reused'));
 }
 
-test.describe('Prefetch viewport tracking', () => {
-  test.beforeEach(async ({ page }) => {
-    await prepareHydrationApp(page);
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
-  });
+const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
 
-  test('captures a single viewport intent per nav item', async ({ page }) => {
-    const hud = await ensureHudVisible(page);
+async function observeViewport(page: Page, link: Locator, key: string) {
+  await link.scrollIntoViewIfNeeded();
+  await expect(link).toBeInViewport();
+  await expectIntent(page, key, 'viewport');
+}
 
-    await expect
-      .poll(async () => readSpanCount(page, 'route:admin:templates', 'viewport'))
-      .toBeGreaterThan(0);
+async function waitForIntersection(link: Locator, inside: boolean) {
+  // Independently witness the component's actual observer margin.
+  await link.evaluate((node, expected) => new Promise<void>((resolve, reject) => {
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some(entry => entry.isIntersecting === expected)) return;
+      observer.disconnect();
+      clearTimeout(timer);
+      resolve();
+    }, { rootMargin: '80px' });
+    const timer = window.setTimeout(() => {
+      observer.disconnect();
+      reject(new Error('Expected prefetch intersection transition was not observed'));
+    }, 5000);
+    observer.observe(node);
+  }), inside);
+}
 
-    const initialCount = await readSpanCount(page, 'route:admin:templates', 'viewport');
+async function assertNoRepeat(page: Page, link: Locator, key: string) {
+  await observeViewport(page, link, key);
+  expect(viewportHits(await prefetchSpans(page), key)).toHaveLength(1);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await waitForIntersection(link, false);
+  await page.evaluate(frame);
+  await link.scrollIntoViewIfNeeded();
+  await waitForIntersection(link, true);
+  await page.evaluate(frame);
+  expect(viewportHits(await prefetchSpans(page), key)).toHaveLength(1);
+}
 
-    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-    await page.waitForTimeout(200);
-    await page.evaluate(() => window.scrollTo(0, 0));
-    await page.waitForTimeout(200);
+test('viewport fires once for real schedules navigation and for the retired template binding', async ({ page }) => {
+  await prepareHydrationApp(page);
+  await setPrefetchOnline(page, true);
+  await page.goto('/');
+  const hud = await openPrefetchHud(page);
+  await observeViewport(page, page.getByTestId('nav-schedules'), 'route:schedules:week');
+  await expect(hud).toContainText('route:schedules:week');
+  await expect(hud).toContainText('intent:viewport');
 
-    const afterScrollCount = await readSpanCount(page, 'route:admin:templates', 'viewport');
-    expect(afterScrollCount).toBe(initialCount);
-
-    await expect(hud).toContainText('route:admin:templates');
-    await expect(hud).toContainText('intent:viewport');
-  });
+  // The old template key is no longer used by the actual sidebar. Use the real
+  // component in a scrollable fixture to prove the observer disconnects.
+  await page.goto(prefetchFixturePath);
+  const templates = page.getByTestId('fixture-templates');
+  await expect(templates).not.toBeInViewport();
+  expect(viewportHits(await prefetchSpans(page), 'route:admin:templates')).toHaveLength(0);
+  await assertNoRepeat(page, templates, 'route:admin:templates');
 });

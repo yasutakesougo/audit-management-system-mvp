@@ -165,17 +165,12 @@ jobs:
           npm run lint
           echo "✅ ESLint passed - ARCHITECTURE_GUARDS enforced"
 
-      - name: Index Audit (Prevent Schema Drift)
+      - name: Index Audit (offline governance fixture)
         id: index_audit
         if: github.event_name != 'pull_request'
-        env:
-          SP_TOKEN: ${{ secrets.INDEX_AUDIT_SP_TOKEN }}
-          VITE_SP_RESOURCE: ${{ vars.VITE_SP_RESOURCE || secrets.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ vars.VITE_SP_SITE_RELATIVE || secrets.VITE_SP_SITE_RELATIVE }}
         run: |
-          echo "Running SharePoint Index Governance Audit..."
-          npx tsx scripts/ops/index-audit.ts
-          echo "✅ Index Audit passed - Schema is stable"
+          env -i PATH="$PATH" HOME="$HOME" node --import tsx scripts/ops/index-audit.ts --offline
+          echo "✅ Index governance fixture passed; production indexes not verified"
 
       - name: ESLint boundaries report (non-blocking)
         id: lint_boundaries
@@ -202,7 +197,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      issues: write
     strategy:
       fail-fast: false
       matrix:
@@ -275,18 +269,9 @@ jobs:
           node scripts/ci/check-act-warnings.mjs /tmp/vitest-ci.log --json --json-output /tmp/act-warnings-ci.json
           echo "✅ Tests completed successfully"
 
-      - name: Create/Update act warning regression issue
+      - name: Summarize act warning check
         if: ${{ failure() }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          node scripts/ci/create-act-warning-issue.mjs \
-            --summary /tmp/act-warnings-ci.json \
-            --repo "${{ github.repository }}" \
-            --workflow "${{ github.workflow }}" \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --branch "${{ github.ref_name }}" \
-            --sha "${{ github.sha }}"
+        run: node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-ci.json
 
   typecheck-and-test:
     name: TypeCheck & Test

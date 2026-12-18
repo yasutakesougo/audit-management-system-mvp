@@ -21,7 +21,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      issues: write
     env:
       # Phase 2: E2E feature flag guards
       E2E_FEATURE_SCHEDULE_NAV: "1"
@@ -106,123 +105,56 @@ jobs:
           set -o pipefail
           npm run test:ci:required 2>&1 | tee /tmp/vitest-required.log
           node scripts/ci/check-act-warnings.mjs /tmp/vitest-required.log --json --json-output /tmp/act-warnings-required.json
-      - name: Create/Update act warning regression issue (PR)
+      - name: Summarize act warning check (PR)
         id: act_warning_required
         if: ${{ failure() && github.event_name == 'pull_request' }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          node scripts/ci/create-act-warning-issue.mjs \
-            --summary /tmp/act-warnings-required.json \
-            --repo "${{ github.repository }}" \
-            --workflow "${{ github.workflow }}" \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --branch "${{ github.ref_name }}" \
-            --sha "${{ github.sha }}"
+        run: node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-required.json
 
-      - name: Free port 5173 (best-effort, lsof OR fuser)
-        if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.playwright == 'true')
-        run: |
-          (command -v lsof >/dev/null && lsof -ti :5173 | xargs -r kill -9) || true
-          (command -v fuser >/dev/null && fuser -k 5173/tcp) || true
-          sleep 1
-      - name: Start dev server (5173, strict)
-        if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.playwright == 'true')
-        run: |
-          nohup npm run dev:5173 </dev/null > /tmp/vite-5173.log 2>&1 &
-          echo "Vite starting on port 5173..."
-          sleep 2
-          echo "=== vite log (head -20, sanity check) ==="
-          head -20 /tmp/vite-5173.log || true
-      - name: Wait for dev server (5173)
-        if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.playwright == 'true')
-        run: |
-          npx wait-on http://127.0.0.1:5173/ --timeout 60000
-          curl -I http://127.0.0.1:5173/ | head -5
-      - name: Debug server logs on failure (5173)
-        if: failure() && (github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.playwright == 'true'))
-        run: |
-          echo "=== /tmp/vite-5173.log (tail -200) ==="
-          tail -200 /tmp/vite-5173.log || true
       - name: Playwright E2E
         id: playwright_e2e
         if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.playwright == 'true')
+        run: bash scripts/ci/run-perf-isolated.sh quality-smoke
         env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_MSAL_CLIENT_ID: "dummy"
-          VITE_MSAL_TENANT_ID: "dummy"
-          VITE_SCHEDULES_TZ: "Asia/Tokyo"
-          VITE_SP_SCOPE_DEFAULT: ${{ secrets.VITE_SP_SCOPE_DEFAULT }}
-          VITE_SP_RESOURCE: ${{ vars.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ vars.VITE_SP_SITE_RELATIVE }}
-          PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-        run: |
-          set -euo pipefail
-
-          export VITE_SP_RESOURCE="${VITE_SP_RESOURCE:-https://contoso.sharepoint.com}"
-          export VITE_SP_SITE_RELATIVE="${VITE_SP_SITE_RELATIVE:-/sites/Audit}"
-          export VITE_SP_SCOPE_DEFAULT="${VITE_SP_SCOPE_DEFAULT:-https://contoso.sharepoint.com/AllSites.Read}"
-
-          echo "VITE_SP_SCOPE_DEFAULT set? -> $([ -n "${VITE_SP_SCOPE_DEFAULT}" ] && echo yes || echo no)"
-          echo "VITE_SP_SCOPE_DEFAULT length -> ${#VITE_SP_SCOPE_DEFAULT}"
-          echo "VITE_SP_RESOURCE -> ${VITE_SP_RESOURCE}"
-          echo "VITE_SP_SITE_RELATIVE -> ${VITE_SP_SITE_RELATIVE}"
-
-          # Run only the lightest Playwright smoke to keep Quality Gates aligned with this PR scope.
-          npx playwright test tests/e2e/basic-smoke.spec.ts --config=playwright.smoke.config.ts --project=smoke
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-smoke.json
+      - name: Upload isolated quality-smoke evidence
+        if: always() && (steps.playwright_e2e.outcome == 'success' || steps.playwright_e2e.outcome == 'failure')
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        with:
+          name: quality-isolated-quality-smoke
+          path: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-smoke.json
+          if-no-files-found: error
+          retention-days: 7
       - name: a11y CI integration tests (complex pages)
         id: a11y_ci_integration
         if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.playwright == 'true')
+        run: bash scripts/ci/run-perf-isolated.sh quality-a11y
         env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
-        run: |
-          npx playwright test tests/e2e/a11y-complex-page.spec.ts --project=chromium --reporter=line
-      - name: Upload a11y test artifacts
-        if: always()
-        uses: actions/upload-artifact@v4
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-a11y.json
+      - name: Upload isolated quality-a11y evidence
+        if: always() && (steps.a11y_ci_integration.outcome == 'success' || steps.a11y_ci_integration.outcome == 'failure')
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: a11y-test-results
-          path: |
-            test-results/
-            playwright-report/
-          if-no-files-found: warn
-      - name: Upload a11y baseline (json)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: a11y-baseline
-          path: test-results/a11y-baseline/**/*.json
-          if-no-files-found: ignore
+          name: quality-isolated-quality-a11y
+          path: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-a11y.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Perf report (LHCI + Web Vitals)
+        id: isolated_perf
         if: github.event_name == 'workflow_dispatch' || (github.ref == 'refs/heads/main' && steps.changes.outputs.perf == 'true')
-        run: node scripts/ci/run-perf-with-diagnostics.mjs
+        run: bash scripts/ci/run-perf-isolated.sh perf
         env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_DEMO_MODE: "1"
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: Upload perf summary artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
+      - name: Upload isolated perf evidence
+        if: always() && (steps.isolated_perf.outcome == 'success' || steps.isolated_perf.outcome == 'failure')
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: perf-summary
-          path: |
-            reports/perf-summary.md
-            reports/perf-summary.json
-            lhci-results.json
-            reports/lhci-diagnostics/
-            .lighthouseci/
-            lhci-artifacts/
+          name: quality-isolated-perf
+          path: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Classify quality job completion
         if: always()
@@ -300,7 +232,6 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      issues: write
     env:
       E2E_FEATURE_SCHEDULE_NAV: "1"
       E2E_FEATURE_SCHEDULE_ACCEPTANCE: "1"
@@ -321,19 +252,10 @@ jobs:
           set -o pipefail
           npm run test:ci 2>&1 | tee /tmp/vitest-full.log
           node scripts/ci/check-act-warnings.mjs /tmp/vitest-full.log --json --json-output /tmp/act-warnings-full.json
-      - name: Create/Update act warning regression issue (ci full)
+      - name: Summarize act warning check (ci full)
         id: act_warning_full
         if: ${{ failure() }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          node scripts/ci/create-act-warning-issue.mjs \
-            --summary /tmp/act-warnings-full.json \
-            --repo "${{ github.repository }}" \
-            --workflow "${{ github.workflow }}" \
-            --run-url "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" \
-            --branch "${{ github.ref_name }}" \
-            --sha "${{ github.sha }}"
+        run: node scripts/ci/summarize-act-warning-check.mjs /tmp/act-warnings-full.json
 
       - name: Classify quality_extended completion
         if: always()
@@ -346,7 +268,7 @@ jobs:
             cancellation_step="Test (ci full)"
           elif [ "${{ steps.act_warning_full.outcome }}" = "cancelled" ]; then
             direct_cancellation="true"
-            cancellation_step="Create/Update act warning regression issue (ci full)"
+            cancellation_step="Summarize act warning check (ci full)"
           fi
 
           if [ "${{ steps.test_ci_full.outcome }}" = "failure" ]; then
@@ -395,169 +317,36 @@ jobs:
           if-no-files-found: ignore
 
   canary:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: quality
-    # Run the deterministic mock/demo canary on PRs as well as main so the
-    # dedicated lane is verified before merge.
     if: github.ref == 'refs/heads/main' || github.event_name == 'pull_request'
-    env:
-      VITE_FEATURE_SCHEDULES: "true"
-      # Canary is a deterministic mock/demo lane. Keep these flags at job
-      # scope so the already-running Vite server receives the same runtime
-      # configuration as the Playwright and LHCI steps.
-      VITE_E2E: "1"
-      VITE_E2E_MSAL_MOCK: "1"
-      VITE_SKIP_LOGIN: "1"
-      VITE_SKIP_SHAREPOINT: "1"
-      VITE_FORCE_SHAREPOINT: "0"
-      VITE_DEMO_MODE: "1"
-      VITE_DATA_PROVIDER: "memory"
-      VITE_MSAL_CLIENT_ID: "dummy"
-      VITE_MSAL_TENANT_ID: "dummy"
-      NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      VITE_SP_SCOPE_DEFAULT: ${{ vars.VITE_SP_SCOPE_DEFAULT || (vars.VITE_SP_RESOURCE && format('{0}/.default', vars.VITE_SP_RESOURCE)) || secrets.VITE_SP_SCOPE_DEFAULT || 'https://contoso.sharepoint.com/.default' }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: 24
-          cache: "npm"
-      - name: Install dependencies
-        run: npm ci
-      - name: Install Playwright browsers
-        run: npx playwright install --with-deps
-      - name: Free port 5173 (best-effort, lsof OR fuser)
-        run: |
-          (command -v lsof >/dev/null && lsof -ti :5173 | xargs -r kill -9) || true
-          (command -v fuser >/dev/null && fuser -k 5173/tcp) || true
-          sleep 1
-      - name: Start dev server (5173, strict)
-        run: |
-          echo "Canary runtime: provider=${VITE_DATA_PROVIDER}, skipLogin=${VITE_SKIP_LOGIN}, skipSharePoint=${VITE_SKIP_SHAREPOINT}, msalMock=${VITE_E2E_MSAL_MOCK}"
-          {
-            echo "## Canary runtime configuration"
-            echo "- provider: `${VITE_DATA_PROVIDER}`"
-            echo "- skip login: `${VITE_SKIP_LOGIN}`"
-            echo "- skip SharePoint: `${VITE_SKIP_SHAREPOINT}`"
-            echo "- MSAL mock: `${VITE_E2E_MSAL_MOCK}`"
-          } >> "$GITHUB_STEP_SUMMARY"
-          nohup npm run dev:5173 </dev/null > /tmp/vite-5173.log 2>&1 &
-          echo "Vite starting on port 5173..."
-          sleep 2
-          echo "=== vite log (head -20, sanity check) ==="
-          head -20 /tmp/vite-5173.log || true
-      - name: Wait for dev server (5173)
-        run: |
-          npx wait-on http://127.0.0.1:5173/ --timeout 60000
-          curl -I http://127.0.0.1:5173/ | head -5
-      - name: Debug server logs on failure (5173)
-        if: failure()
-        run: |
-          echo "=== /tmp/vite-5173.log (tail -200) ==="
-          tail -200 /tmp/vite-5173.log || true
-      - name: Canary E2E
-        id: canary_e2e
-        run: |
-          set +e
-          set -o pipefail
-          mkdir -p reports/quality-gates
-
-          # Do not mix auth/storage-state or real SharePoint specs into the
-          # mock/demo canary. Those belong to the dedicated integration lane.
-          npx playwright test tests/e2e/app-shell.smoke.spec.ts \
-            --config=playwright.config.ts \
-            --project=chromium \
-            --reporter=list 2>&1 | tee reports/quality-gates/canary-e2e.log
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-          exit 0
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Run isolated Canary
+        id: isolated_canary
+        run: bash scripts/ci/run-perf-isolated.sh canary
         env:
-          VITE_SCHEDULES_TZ: "Asia/Tokyo"
-          VITE_SP_SCOPE_DEFAULT: ${{ secrets.VITE_SP_SCOPE_DEFAULT }}
-          VITE_SP_RESOURCE: ${{ vars.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ vars.VITE_SP_SITE_RELATIVE }}
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: Canary LHCI
-        id: canary_lhci
-        if: always()
-        run: |
-          set +e
-          set -o pipefail
-          mkdir -p reports/quality-gates
-
-          npm run ci:lh 2>&1 | tee reports/quality-gates/canary-lhci.log
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-          exit 0
-        env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_MSAL_CLIENT_ID: "dummy"
-          VITE_MSAL_TENANT_ID: "dummy"
-          VITE_SCHEDULES_TZ: "Asia/Tokyo"
-          VITE_SP_SCOPE_DEFAULT: ${{ secrets.VITE_SP_SCOPE_DEFAULT }}
-          VITE_SP_RESOURCE: ${{ vars.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ vars.VITE_SP_SITE_RELATIVE }}
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: Canary perf summary
-        id: canary_summary
-        if: always()
-        run: |
-          set +e
-          set -o pipefail
-          mkdir -p reports/quality-gates
-
-          npm run perf:summary 2>&1 | tee reports/quality-gates/canary-summary.log
-          echo "exit_code=${PIPESTATUS[0]}" >> "$GITHUB_OUTPUT"
-          exit 0
-        env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_MSAL_CLIENT_ID: "dummy"
-          VITE_MSAL_TENANT_ID: "dummy"
-          VITE_SCHEDULES_TZ: "Asia/Tokyo"
-          VITE_SP_SCOPE_DEFAULT: ${{ secrets.VITE_SP_SCOPE_DEFAULT }}
-          VITE_SP_RESOURCE: ${{ vars.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ vars.VITE_SP_SITE_RELATIVE }}
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: Classify canary failure
-        id: canary
-        if: always()
-        run: node scripts/ci/classify-canary.mjs
-        env:
-          CANARY_E2E_EXIT_CODE: ${{ steps.canary_e2e.outputs.exit_code || '1' }}
-          CANARY_LHCI_EXIT_CODE: ${{ steps.canary_lhci.outputs.exit_code || '1' }}
-          CANARY_SUMMARY_EXIT_CODE: ${{ steps.canary_summary.outputs.exit_code || '1' }}
-          CANARY_E2E_LOG_PATH: reports/quality-gates/canary-e2e.log
-          CANARY_LHCI_LOG_PATH: reports/quality-gates/canary-lhci.log
-      - name: Upload canary classification artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/${{ github.run_id }}-${{ github.run_attempt }}/canary.json
+      - name: Upload sanitized Canary evidence
+        if: always() && steps.isolated_canary.outcome != 'skipped'
+        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
-          name: canary-classification-${{ github.run_number }}-${{ github.run_attempt }}
-          path: reports/quality-gates/
-          retention-days: 14
-          if-no-files-found: warn
-      - name: Canary final gate
-        if: always()
-        run: |
-          if [ "${CANARY_SHOULD_FAIL}" != "false" ]; then
-            echo "Canary classified as ${CANARY_CLASSIFICATION:-unknown}"
-            exit "${CANARY_EXIT_CODE:-1}"
-          fi
-        env:
-          CANARY_SHOULD_FAIL: ${{ steps.canary.outputs.should_fail || 'true' }}
-          CANARY_CLASSIFICATION: ${{ steps.canary.outputs.classification || 'unknown' }}
-          CANARY_EXIT_CODE: ${{ steps.canary.outputs.exit_code || '1' }}
-      - name: Notify canary failure
-        if: failure()
-        run: node scripts/notify.mjs --only-on-fail --title "canary(schedule)" --files reports/quality-gates/canary-classification.md,reports/perf-summary.md
-        env:
-          NOTIFY_LAST_EXIT_CODE: ${{ steps.canary.outputs.exit_code }}
+          name: canary-isolated-evidence
+          path: ${{ runner.temp }}/${{ github.run_id }}-${{ github.run_attempt }}/canary.json
+          if-no-files-found: error
+          retention-days: 7
 
   quality-manual:
     runs-on: ubuntu-latest

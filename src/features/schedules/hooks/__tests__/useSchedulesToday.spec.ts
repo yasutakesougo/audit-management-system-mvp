@@ -135,3 +135,25 @@ describe('useSchedulesToday (Repository integration)', () => {
     expect(result.current.fallbackError).toBeNull();
   });
 });
+
+it('does not query the repository when the dashboard lane is disabled', async () => {
+  mockList.mockClear();
+  const { result } = renderHook(() => useSchedulesToday(5, false));
+  await waitFor(() => expect(result.current.loading).toBe(false));
+  expect(result.current.error).toBeNull();
+  expect(mockList).not.toHaveBeenCalled();
+});
+
+it('reports offline through the real hook before calling the repository', async () => {
+  mockList.mockClear();
+  const online = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+  try {
+    const { result, unmount } = renderHook(() => useSchedulesToday(5, true));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.error?.message).toBe('Network Error: Offline');
+    expect(mockList).not.toHaveBeenCalled();
+    unmount();
+  } finally {
+    online.mockRestore();
+  }
+});

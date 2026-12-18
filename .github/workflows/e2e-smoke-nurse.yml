@@ -6,10 +6,14 @@ on:
 
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -34,11 +38,10 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         timeout-minutes: 10
         run: npx playwright install-deps chromium
+      - name: Verify isolated nurse browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
       - name: Run nurse smokes
-        env:
-          VITE_FEATURE_NURSE_UI: "1"
-        run: |
-          npm run build --if-present
-          npx playwright test tests/e2e/nurse.roster-handshake.spec.ts
-          npx playwright test tests/e2e/nurse.query-normalization.spec.ts
-          npx playwright test tests/e2e/nurse.sync-status.spec.ts
+        run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/nurse-smoke-isolated.sh
+      - name: Clean up isolated nurse browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup

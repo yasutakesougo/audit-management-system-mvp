@@ -57,6 +57,10 @@ const teardown = (signal = 'SIGTERM') => {
 try {
   await waitForReady(previewHealthUrl);
   await waitForReady(collectorHealthUrl);
+  if (env.CSP_REDACT_REPORTS === '1') {
+    const { verifyCspPreview } = await import('./ci/verify-csp-preview.mjs');
+    await verifyCspPreview(env, projectRoot);
+  }
 } catch (error) {
   teardown();
   console.error('[CSP] readiness check failed:', error);

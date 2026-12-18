@@ -74,53 +74,31 @@ test.describe('Daily activity smoke', () => {
     await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
 
     const list = page.getByTestId('daily-record-list-container');
-    if ((await list.count()) === 0) {
-      test.info().annotations.push({
-        type: 'note',
-        description: 'record list not found (allowed for smoke)',
-      });
-      return;
-    }
     await expect(list).toBeVisible();
 
-    const firstCard = page.locator('[data-testid^="daily-record-card-"]').first();
-    if ((await firstCard.count()) === 0) {
-      test.info().annotations.push({
-        type: 'note',
-        description: 'record card not found (allowed for smoke)',
-      });
-      return;
-    }
+    const firstCard = list.locator('[data-testid^="daily-record-card-"]').first();
     await firstCard.scrollIntoViewIfNeeded();
     await expect(firstCard).toBeVisible();
 
-    const menuButton = firstCard.locator('[data-testid^="menu-button-"]');
-    if ((await menuButton.count()) === 0) {
-      test.info().annotations.push({
-        type: 'note',
-        description: 'record menu button not found (allowed for smoke)',
-      });
-      return;
-    }
-
-    await menuButton.first().click().catch(() => undefined);
-    const editMenuItem = page.locator('[data-testid^="edit-record-menu-item-"]');
-    if ((await editMenuItem.count()) === 0) {
-      test.info().annotations.push({
-        type: 'note',
-        description: 'edit menu item not found (allowed for smoke)',
-      });
-      return;
-    }
-    await editMenuItem.first().click().catch(() => undefined);
+    await firstCard.locator('[data-testid^="menu-button-"]').click();
+    const editMenuItem = page.getByRole('menuitem', { name: '編集', exact: true });
+    await expect(editMenuItem).toBeVisible();
+    await editMenuItem.click();
 
     const formDialog = page.getByTestId('daily-record-form-dialog');
     await expect(formDialog).toBeVisible();
+    await expect(formDialog.getByTestId('daily-record-form-title')).toContainText('日々の記録の編集');
 
-    await page.getByTestId('cancel-button').click();
+    await formDialog.getByTestId('cancel-button').click();
     await expect(formDialog).toBeHidden();
-
     await expect(list).toBeVisible();
+    await expect(firstCard).toBeVisible();
+
+    await page.getByTestId('add-record-fab').click();
+    await expect(formDialog).toBeVisible();
+    await expect(formDialog.getByTestId('daily-record-form-title')).toContainText('新しい日々の記録');
+    await formDialog.getByTestId('cancel-button').click();
+    await expect(formDialog).toBeHidden();
     await expect(firstCard).toBeVisible();
   });
 });
