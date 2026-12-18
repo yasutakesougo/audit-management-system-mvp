@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Alert, Box, Button, Dialog, DialogContent, DialogTitle, Stack, Typography,
 } from '@mui/material';
-import type { ExecutionRecordRepository } from '@/features/daily/domain/ExecutionRecordRepository';
+import type { ExecutionRecordRepository } from '@/features/daily';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
-import { buildExecutionUserIdCandidates, normalizeExecutionUserId } from '@/features/daily/utils/normalizeExecutionLookup';
+import { buildExecutionUserIdCandidates, normalizeExecutionUserId } from '@/features/daily';
 import { KioskProcedureRecordSummary } from './KioskProcedureRecordSummary';
 
 type ReadRecords = NonNullable<ExecutionRecordRepository['getCompleteRecordsInRange']>;
