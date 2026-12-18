@@ -4,6 +4,7 @@ import {
 } from '@mui/material';
 import type { ExecutionRecordRepository } from '@/features/daily/domain/ExecutionRecordRepository';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
+import { buildExecutionUserIdCandidates, normalizeExecutionUserId } from '@/features/daily/utils/normalizeExecutionLookup';
 import { KioskProcedureRecordSummary } from './KioskProcedureRecordSummary';
 
 type ReadRecords = NonNullable<ExecutionRecordRepository['getCompleteRecordsInRange']>;
@@ -31,11 +32,13 @@ const shiftMonth = (month: string, offset: number): string => {
   return new Date(Date.UTC(year, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7);
 };
 
-function MonthlyResults({ userId, month, readRecords }: {
-  userId: string;
+function MonthlyResults({ userIds, month, readRecords }: {
+  userIds: readonly string[];
   month: string;
   readRecords: ReadRecords | undefined;
 }) {
+  // This component is keyed by the ID values and month, not array identity.
+  const requestUserIds = useRef(userIds).current;
   const [result, setResult] = useState<MonthlyResult>({ status: 'loading' });
   const readRecordsRef = useRef(readRecords);
   readRecordsRef.current = readRecords;
@@ -47,29 +50,37 @@ function MonthlyResults({ userId, month, readRecords }: {
     async function load() {
       try {
         const reader = readRecordsRef.current;
-        if (!reader) throw new Error('Complete range reader unavailable');
+        if (!reader || requestUserIds.length === 0) throw new Error('Complete range reader unavailable');
         const [year, monthNumber] = month.split('-').map(Number);
         const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
-        const records = await reader(
-          userId,
-          `${month}-01`,
-          `${month}-${String(lastDay).padStart(2, '0')}`,
-          request.signal,
-        );
+        // Each ID keeps the bounded, single-user repository query and page checks.
+        // Publish results only after all verified IDs have finished.
+        const batches = await Promise.all(requestUserIds.map(async (id) => {
+          const rows = await reader(
+            id,
+            `${month}-01`,
+            `${month}-${String(lastDay).padStart(2, '0')}`,
+            request.signal,
+          );
+          return rows.filter((row) => normalizeExecutionUserId(row.userId) === id);
+        }));
         if (!request.signal.aborted) {
           setResult({
             status: 'complete',
-            records: [...records].sort((first, second) => second.date.localeCompare(first.date)),
+            records: batches.flat().sort((first, second) => second.date.localeCompare(first.date)),
           });
         }
       } catch {
-        if (!request.signal.aborted) setResult({ status: 'incomplete' });
+        if (!request.signal.aborted) {
+          setResult({ status: 'incomplete' });
+          request.abort();
+        }
       }
     }
 
     void load();
     return () => request.abort();
-  }, [userId, month]);
+  }, [requestUserIds, month]);
 
   if (result.status === 'loading') return <Typography role="status">取得中…</Typography>;
   if (result.status === 'incomplete') {
@@ -90,13 +101,15 @@ function MonthlyResults({ userId, month, readRecords }: {
   );
 }
 
-export function KioskMonthlyRecords({ userId, userName, readRecords }: {
+export function KioskMonthlyRecords({ userId, verifiedUserIds, userName, readRecords }: {
   userId: string;
+  verifiedUserIds?: readonly string[];
   userName: string;
   readRecords: ReadRecords | undefined;
 }) {
   const [month, setMonth] = useState('');
   const open = month !== '';
+  const queryIds = buildExecutionUserIdCandidates(userId, verifiedUserIds);
 
   return (
     <Box sx={{ flexShrink: 0 }}>
@@ -118,8 +131,8 @@ export function KioskMonthlyRecords({ userId, userName, readRecords }: {
                 業務日が確認できない記録は、この一覧に表示されません
               </Typography>
               <MonthlyResults
-                key={JSON.stringify([userId, month])}
-                userId={userId}
+                key={JSON.stringify([queryIds, month])}
+                userIds={queryIds}
                 month={month}
                 readRecords={readRecords}
               />

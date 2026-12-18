@@ -82,6 +82,40 @@ describe('KioskMonthlyRecords', () => {
     expect(readRecords.mock.calls[0]?.[1]).toBe(`${month}-01`);
   });
 
+  it('shows the verified numeric-ID record and never shows another user', async () => {
+    const user = userEvent.setup();
+    const date = dayInMonth(tokyoMonth(), 8);
+    const readRecords = vi.fn(async (id: string) => id === '21' ? [
+      record({ id: 'legacy', userId: '21', date, memo: '旧IDで保存した合成記録' }),
+      record({ id: 'foreign', userId: 'U099', date, memo: '別の利用者の合成記録' }),
+    ] : []);
+    render(<KioskMonthlyRecords userId="U001" verifiedUserIds={['U001', '21', '21']}
+      userName="山田" readRecords={readRecords} />);
+    expect(readRecords).not.toHaveBeenCalled();
+
+    await clickAndFinish(user, '月別記録');
+
+    expect(screen.getByText('旧IDで保存した合成記録')).toBeInTheDocument();
+    expect(screen.queryByText('別の利用者の合成記録')).not.toBeInTheDocument();
+    expect(readRecords.mock.calls.map(([id]) => id)).toEqual(['U001', '21']);
+  });
+
+  it('does not show partial results if the verified numeric-ID read fails', async () => {
+    const user = userEvent.setup();
+    const readRecords = vi.fn(async (id: string) => {
+      if (id === '21') throw new Error('second ID unavailable');
+      return [record({ memo: '一部だけ読み取れた合成記録' })];
+    });
+    render(<KioskMonthlyRecords userId="U001" verifiedUserIds={['U001', '21']}
+      userName="山田" readRecords={readRecords} />);
+
+    await clickAndFinish(user, '月別記録');
+
+    expect(screen.getByText(/取得未完了/)).toBeInTheDocument();
+    expect(screen.queryByText('一部だけ読み取れた合成記録')).not.toBeInTheDocument();
+    expect(screen.queryByText('この月に表示できる記録はありません')).not.toBeInTheDocument();
+  });
+
   it('switches months with the previous and next controls', async () => {
     const user = userEvent.setup();
     const readRecords = vi.fn(async (_userId: string, from: string) => [

@@ -722,6 +722,7 @@ export const KioskProcedureListScreen: React.FC = () => {
               </Typography>
               <KioskMonthlyRecords
                 userId={deepLinkUserId}
+                verifiedUserIds={hasFreshUserResult ? executionUserIdCandidates : undefined}
                 userName={user.FullName ?? ''}
                 readRecords={executionRepo.getCompleteRecordsInRange}
               />

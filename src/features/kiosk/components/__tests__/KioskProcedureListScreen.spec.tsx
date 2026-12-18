@@ -120,6 +120,17 @@ vi.mock('@/features/daily/hooks/useProcedureData', () => ({
   }),
 }));
 
+const mockMonthlyUserIds = vi.fn<(ids: readonly string[] | undefined) => void>();
+vi.mock('../KioskMonthlyRecords', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../KioskMonthlyRecords')>();
+  return {
+    KioskMonthlyRecords: (props: React.ComponentProps<typeof actual.KioskMonthlyRecords>) => {
+      mockMonthlyUserIds(props.verifiedUserIds);
+      return <actual.KioskMonthlyRecords {...props} />;
+    },
+  };
+});
+
 const mockGetRecords = vi.fn<(
   date: string,
   userId: string,
@@ -737,6 +748,7 @@ describe('KioskProcedureListScreen (includes local/memory-style recorded-state c
         'U001',
         ['U001', '1'],
       );
+      expect(mockMonthlyUserIds).toHaveBeenLastCalledWith(['U001', '1']);
     });
   });
 
