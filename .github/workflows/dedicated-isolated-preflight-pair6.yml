@@ -1,0 +1,86 @@
+name: Dedicated isolated Preflight paired shard 6
+on:
+  push:
+    branches: [verify/git8-preflight-pair6-fresh-68b3ae8-20261218]
+permissions:
+  contents: read
+jobs:
+  e2e:
+    name: Paired Preflight shard 6/8
+    if: github.repository == 'yasutakesougo/audit-management-system-mvp' && github.ref == 'refs/heads/verify/git8-preflight-pair6-fresh-68b3ae8-20261218' && github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      BROWSER_CI_PROFILE: preflight
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          path: candidate-discover
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 7f7a2afb5519d76a7c3bda1f706470776de810da
+          path: baseline-discover
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168
+          path: candidate-execute
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: 7f7a2afb5519d76a7c3bda1f706470776de810da
+          path: baseline-execute
+          persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          path: .harness
+          persist-credentials: false
+      - name: Verify pinned sources and matching harness inputs
+        shell: bash
+        run: |
+          for phase in discover execute; do
+            test "$(git -C "candidate-$phase" rev-parse HEAD)" = "68b3ae8f70ba802c9c6bd6748ffdbf7e4104c168"
+            test "$(git -C "baseline-$phase" rev-parse HEAD)" = "7f7a2afb5519d76a7c3bda1f706470776de810da"
+          done
+          for path in package-lock.json playwright.config.ts vite.ci-loopback.config.ts scripts/ci/browser-step-isolated.sh scripts/ci/browser-env-exec.sh scripts/ci/browser-runtime-ci.mjs; do
+            cmp -s "baseline-execute/$path" "candidate-execute/$path" || { echo PAIR_STOP_HARNESS; exit 1; }
+          done
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version: 24
+      - name: Install dependencies in four independent checkouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for dir in candidate-discover baseline-discover candidate-execute baseline-execute; do
+            (cd "$dir" && npm ci)
+          done
+      - name: Install pinned browsers
+        run: npx playwright install --with-deps
+        working-directory: candidate-execute
+      - name: Run one matched A/B comparison inside verified loopback isolation
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -m 700 pair-private
+          trap 'rm -rf -- pair-private' EXIT
+          run_side() (
+            local side="$1" action="$2"
+            cd "$side-$action"
+            git diff --quiet -- public/env.runtime.json public/env.runtime.json.example || { echo PAIR_STOP_DIRTY_CONFIG; exit 1; }
+            export RUNNER_TEMP="$RUNNER_TEMP/paired-$side-$action"
+            mkdir -m 700 "$RUNNER_TEMP"
+            trap 'bash scripts/ci/browser-step-isolated.sh cleanup' EXIT
+            bash scripts/ci/browser-step-isolated.sh setup
+            bash scripts/ci/browser-step-isolated.sh run "../.harness/scripts/$action.sh"
+          )
+          run_side candidate discover
+          run_side baseline discover
+          node .harness/scripts/pair.mjs plan pair-private/candidate-list.json pair-private/baseline-list.json pair-private/plan.json pair-private/paired.txt
+          run_side baseline execute
+          run_side candidate execute
+          node .harness/scripts/pair.mjs compare pair-private/plan.json pair-private/baseline-result.json pair-private/candidate-result.json
