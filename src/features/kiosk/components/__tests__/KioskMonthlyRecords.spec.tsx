@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+import { getScheduleKey } from '@/features/daily';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
 import { KioskMonthlyRecords } from '../KioskMonthlyRecords';
 
@@ -82,19 +83,37 @@ describe('KioskMonthlyRecords', () => {
     expect(readRecords.mock.calls[0]?.[1]).toBe(`${month}-01`);
   });
 
-  it('shows the recorded title from the saved time-and-activity key instead of the current name', async () => {
+  it.each(['09:30', '9:30頃', '10:20〜12:00', '10:20/13:45〜10:25/13:50'])(
+    'shows the recorded title from a saved time-and-activity key (%s)', async (timeLabel) => {
+      const user = userEvent.setup();
+      const date = dayInMonth(tokyoMonth(), 8);
+      const scheduleItemId = getScheduleKey(timeLabel, '当時の移動支援');
+      const readRecords = vi.fn(async () => [
+        record({ id: `${date}-U001-${scheduleItemId}`, date, scheduleItemId }),
+      ]);
+      render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords}
+        procedures={[{ id: 'mobility', activity: '現在の移動支援' }]} />);
+
+      await clickAndFinish(user, '月別記録');
+
+      expect(screen.getByRole('heading', { name: '当時の移動支援' })).toBeInTheDocument();
+      expect(screen.queryByText('現在の移動支援')).not.toBeInTheDocument();
+    },
+  );
+
+  it('does not infer a title from a malformed saved time label', async () => {
     const user = userEvent.setup();
     const date = dayInMonth(tokyoMonth(), 8);
-    const readRecords = vi.fn(async () => [
-      record({ id: `${date}-U001-09:30|当時の移動支援`, date, scheduleItemId: '09:30|当時の移動支援' }),
-    ]);
-    render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords}
-      procedures={[{ id: 'mobility', activity: '現在の移動支援' }]} />);
+    const scheduleItemId = getScheduleKey('10:20〜25:00', '読めない形式の支援名');
+    const readRecords = vi.fn(async () => [record({
+      id: `${date}-U001-${scheduleItemId}`, date, scheduleItemId,
+    })]);
 
+    render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords} />);
     await clickAndFinish(user, '月別記録');
 
-    expect(screen.getByRole('heading', { name: '当時の移動支援' })).toBeInTheDocument();
-    expect(screen.queryByText('現在の移動支援')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: '支援タイトル未確認' })).toBeInTheDocument();
+    expect(screen.queryByText('読めない形式の支援名')).not.toBeInTheDocument();
   });
 
   it('labels a uniquely matched stable procedure ID as the current title', async () => {
