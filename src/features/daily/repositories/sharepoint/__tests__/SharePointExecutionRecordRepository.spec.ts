@@ -112,7 +112,8 @@ describe('SharePointExecutionRecordRepository', () => {
     expect(body[EXECUTION_RECORD_FIELDS.staffName]).toBeUndefined();
   });
 
-  it('stores the original title only on creation and reads it back for the month', async () => {
+  it.each([false, true])('stores the original title only on creation (metadata fails first: %s)', async (failFirst) => {
+    let metadataAvailable = !failFirst;
     const column = 'SupportTitleAtSave';
     const source = {
       Id: 456, Title: '2024-01-01-U001-procedure-2',
@@ -121,6 +122,9 @@ describe('SharePointExecutionRecordRepository', () => {
     };
     let childExists = false;
     const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('DailyRecordRows') && url.includes('/fields') && !metadataAvailable) {
+        return { ok: false, status: 503, json: async () => ({ error: { message: 'not available' } }) };
+      }
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
         return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
       }
@@ -135,13 +139,24 @@ describe('SharePointExecutionRecordRepository', () => {
     });
     const titleRepo = new SharePointExecutionRecordRepository({
       spFetch,
-      getListFieldInternalNames: async () => new Set([...(await mockGetFields()), column]),
+      getListFieldInternalNames: async (listTitle) => {
+        if (listTitle === 'DailyRecordRows' && !metadataAvailable) return new Set<string>();
+        return new Set([...(await mockGetFields()), column]);
+      },
     });
     const record: ExecutionRecord = {
       id: source.Title, date: '2024-01-01', userId: 'U001', scheduleItemId: 'procedure-2',
       status: 'completed', memo: 'Test memo', recordedAt: '2024-01-01T10:00:00Z',
       recordedBy: '', triggeredBipIds: [], supportTitleAtSave: '保存時の支援名',
     };
+
+    if (failFirst) {
+      await expect(titleRepo.upsertRecord(record)).rejects.toMatchObject({
+        code: 'EXECUTION_SUPPORT_TITLE_SCHEMA_UNAVAILABLE',
+      });
+      expect(countTransportPostRequests(spFetch)).toBe(0);
+      metadataAvailable = true;
+    }
 
     await titleRepo.upsertRecord(record);
     const create = spFetch.mock.calls.find(([url, init]) =>

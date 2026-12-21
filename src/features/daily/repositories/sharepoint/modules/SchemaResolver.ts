@@ -257,6 +257,7 @@ export class DailyRecordSchemaResolver {
         const fieldNames = await this.getListFieldNames(rowsListPath);
         if (!fieldNames) {
             return {
+                rowsFieldSchemaUnknown: true,
                 parentId: DAILY_RECORD_ROWS_FIELDS.parentId,
                 userId: DAILY_RECORD_ROWS_FIELDS.userId,
                 version: DAILY_RECORD_ROWS_FIELDS.version,
@@ -392,20 +393,26 @@ export class DailyRecordSchemaResolver {
             try {
                 const match = listPath.match(/getbytitle\('([^']+)'\)/i);
                 const title = match ? match[1] : this.listTitle;
-                return await this.getListFieldInternalNames(title);
+                const names = await this.getListFieldInternalNames(title);
+                if (names?.size) return names;
             } catch (err) {
                 console.warn(`[SchemaResolver] getListFieldInternalNames failed for ${listPath}:`, err);
             }
         }
 
         try {
-            const response = await this.spFetch(`${listPath}/fields?$select=InternalName&$top=500`);
-            const payload = (await response.json()) as SharePointResponse<SharePointFieldItem>;
-            return new Set(
-                (payload.value ?? [])
-                .map((field) => field.InternalName?.trim())
-                .filter((name): name is string => Boolean(name))
+            const response = await this.spFetch(`${listPath}/fields?$select=InternalName&$top=5000`);
+            if (!response.ok) return null;
+            const payload = (await response.json()) as SharePointResponse<SharePointFieldItem> & {
+                '@odata.nextLink'?: string;
+                'odata.nextLink'?: string;
+            };
+            if (!Array.isArray(payload?.value) || payload['@odata.nextLink'] || payload['odata.nextLink']) return null;
+            const names = new Set(
+                payload.value.map((field) => field.InternalName?.trim())
+                    .filter((name): name is string => Boolean(name))
             );
+            return names.size ? names : null;
         } catch (error) {
             const status = getHttpStatus(error);
             if (status === 400 || status === 403 || status === 404) return null;

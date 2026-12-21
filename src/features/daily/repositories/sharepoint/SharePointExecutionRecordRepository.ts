@@ -158,15 +158,15 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
       ]);
 
       this.resolvedParentFields = parentFields;
-      this.resolvedFields = rowsFields;
+      if (!rowsFields.rowsFieldSchemaUnknown) this.resolvedFields = rowsFields;
       return rowsFields;
     })();
 
+    const pending = this.resolvedFieldsPromise;
     try {
-      return await this.resolvedFieldsPromise;
-    } catch (error) {
-      this.resolvedFieldsPromise = null;
-      throw error;
+      return await pending;
+    } finally {
+      if (this.resolvedFieldsPromise === pending) this.resolvedFieldsPromise = null;
     }
   }
 
@@ -987,6 +987,12 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
       scheduleItemId: normalizedScheduleItemId,
     };
     const rf = await this.getResolvedFields();
+    if (rf.rowsFieldSchemaUnknown && normalizedRecord.supportTitleAtSave?.trim()) {
+      // Do not silently save without the snapshot when the metadata request failed.
+      throw Object.assign(new Error('EXECUTION_SUPPORT_TITLE_SCHEMA_UNAVAILABLE'), {
+        code: 'EXECUTION_SUPPORT_TITLE_SCHEMA_UNAVAILABLE',
+      });
+    }
     const dailyKey = `${normalizedDate}-${normalizedUserId}`;
     const rowKey = `${dailyKey}-${normalizedScheduleItemId}`;
 
@@ -1070,10 +1076,12 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     // Title is needed for POST (creation) but often ignored in MERGE if it doesn't change
     if (!existing) {
       rawBody[DAILY_RECORD_FIELDS.title] = mergedRecord.id;
-      if (rf.supportTitleAtSave && savedTitle) rawBody[rf.supportTitleAtSave] = savedTitle;
     }
 
     const body = this.filterPayload(this.childListTitle, rawBody);
+    // The resolved schema confirms this column; a separate payload-filter cache
+    // must not discard it if that cache predates the optional column.
+    if (!existing && rf.supportTitleAtSave && savedTitle) body[rf.supportTitleAtSave] = savedTitle;
 
     if (existingId !== undefined) {
       const updateUrl = `${this.resolvedChildPath}/items(${existingId})`;
