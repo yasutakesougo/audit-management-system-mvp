@@ -364,6 +364,7 @@ export function useExecutionRecord(
         userId: target.userId,
         scheduleItemId: target.scheduleItemId,
         status,
+        ...(record?.supportTitleAtSave ? { supportTitleAtSave: record.supportTitleAtSave } : {}),
         memo: record?.memo ?? '',
         triggeredBipIds: record?.triggeredBipIds ?? [],
         recordedBy: record?.recordedBy ?? '',
@@ -389,7 +390,8 @@ export function useExecutionRecord(
   );
 
   const saveRecord = useCallback(
-    async (status: RecordStatus, memo?: string, triggeredBipIds?: string[]) => {
+    async (status: RecordStatus, memo?: string, triggeredBipIds?: string[], supportTitle?: string) => {
+      const supportTitleAtSave = record ? record.supportTitleAtSave : supportTitle?.trim();
       const target = resolveMutationTarget();
       const next: ExecutionRecord = {
         id: target.id,
@@ -397,6 +399,7 @@ export function useExecutionRecord(
         userId: target.userId,
         scheduleItemId: target.scheduleItemId,
         status,
+        ...(supportTitleAtSave ? { supportTitleAtSave } : {}),
         memo: memo !== undefined ? memo : (record?.memo ?? ''),
         triggeredBipIds: triggeredBipIds !== undefined ? triggeredBipIds : (record?.triggeredBipIds ?? []),
         recordedBy: record?.recordedBy ?? '',

@@ -57,6 +57,18 @@ describe('executionStore', () => {
     expect(result.current.hasInitializedRecords('2025-04-01', 'I001')).toBe(true);
   });
 
+  it.each([undefined, '保存時の支援名'])('does not replace the original title on edit: %s', (originalTitle) => {
+    const { result } = renderHook(() => useExecutionStore());
+    const record = createEmptyRecord('2025-04-01', 'I001', 'procedure-2');
+    act(() => {
+      result.current.upsertRecord({ ...record, supportTitleAtSave: originalTitle });
+      result.current.upsertRecord({ ...record, supportTitleAtSave: '変更後の支援名', memo: 'updated' });
+    });
+    const saved = result.current.getRecord(record.date, record.userId, record.scheduleItemId);
+    expect(saved?.supportTitleAtSave).toBe(originalTitle);
+    expect(saved?.memo).toBe('updated');
+  });
+
   it('keeps a user/date initialized after deleting the last record', () => {
     const { result } = renderHook(() => useExecutionStore());
     const record = {

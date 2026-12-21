@@ -75,6 +75,7 @@ describe('SharePointExecutionRecordRepository', () => {
       scheduleItemId: 'S001',
       status: 'completed',
       memo: 'Test memo',
+      supportTitleAtSave: '列がない環境での支援名',
       recordedAt: '2024-01-01T10:00:00Z',
       recordedBy: 'Staff A',
       triggeredBipIds: [],
@@ -105,9 +106,77 @@ describe('SharePointExecutionRecordRepository', () => {
     const body = JSON.parse(createCall![1]!.body as string);
     
     expect(body.Title).toBe('R001');
+    expect(body).not.toHaveProperty('SupportTitleAtSave');
     expect(body[EXECUTION_RECORD_FIELDS.status]).toBe('completed');
     // StaffName should be filtered out as it was not in the mockGetFields set
     expect(body[EXECUTION_RECORD_FIELDS.staffName]).toBeUndefined();
+  });
+
+  it.each([false, true])('stores the original title only on creation (metadata fails first: %s)', async (failFirst) => {
+    let metadataAvailable = !failFirst;
+    const column = 'SupportTitleAtSave';
+    const source = {
+      Id: 456, Title: '2024-01-01-U001-procedure-2',
+      [EXECUTION_RECORD_FIELDS.userId]: 'U001', Status: 'completed',
+      [column]: '保存時の支援名',
+    };
+    let childExists = false;
+    const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('DailyRecordRows') && url.includes('/fields') && !metadataAvailable) {
+        return { ok: false, status: 503, json: async () => ({ error: { message: 'not available' } }) };
+      }
+      if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
+        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+      }
+      if (url.includes('DailyRecordRows') && effectiveRequestMethod(init) === 'POST') {
+        childExists = true;
+        return { ok: true, json: async () => ({ d: { Id: 456 } }) };
+      }
+      if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
+        return { ok: true, json: async () => pagedValue(url, childExists ? [source] : []) };
+      }
+      return { ok: true, json: async () => ({ value: [] }) };
+    });
+    const titleRepo = new SharePointExecutionRecordRepository({
+      spFetch,
+      getListFieldInternalNames: async (listTitle) => {
+        if (listTitle === 'DailyRecordRows' && !metadataAvailable) return new Set<string>();
+        return new Set([...(await mockGetFields()), column]);
+      },
+    });
+    const record: ExecutionRecord = {
+      id: source.Title, date: '2024-01-01', userId: 'U001', scheduleItemId: 'procedure-2',
+      status: 'completed', memo: 'Test memo', recordedAt: '2024-01-01T10:00:00Z',
+      recordedBy: '', triggeredBipIds: [], supportTitleAtSave: '保存時の支援名',
+    };
+
+    if (failFirst) {
+      await expect(titleRepo.upsertRecord(record)).rejects.toMatchObject({
+        code: 'EXECUTION_SUPPORT_TITLE_SCHEMA_UNAVAILABLE',
+      });
+      expect(countTransportPostRequests(spFetch)).toBe(0);
+      metadataAvailable = true;
+    }
+
+    await titleRepo.upsertRecord(record);
+    const create = spFetch.mock.calls.find(([url, init]) =>
+      url.includes('DailyRecordRows') && effectiveRequestMethod(init) === 'POST');
+    expect(JSON.parse(String(create?.[1]?.body))).toMatchObject({
+      Title: source.Title, [column]: '保存時の支援名',
+    });
+
+    await titleRepo.upsertRecord({ ...record, supportTitleAtSave: '編集時の支援名' });
+    const update = spFetch.mock.calls.find(([url, init]) =>
+      url.includes('DailyRecordRows') && effectiveRequestMethod(init) === 'MERGE');
+    expect(update).toBeDefined();
+    expect(JSON.parse(String(update?.[1]?.body))).not.toHaveProperty(column);
+
+    const month = await titleRepo.getCompleteRecordsInRange('U001', '2024-01-01', '2024-01-31');
+    expect(month).toHaveLength(1);
+    expect(month[0]).toMatchObject({ supportTitleAtSave: '保存時の支援名' });
+    expect(spFetch.mock.calls.some(([url]) =>
+      url.includes('DailyRecordRows') && decodeURIComponent(url).includes('ID gt') &&
+      new URL(url, 'https://example.test').searchParams.get('$select')?.split(',').includes(column))).toBe(true);
   });
 
   it('falls back to full payload if getListFieldInternalNames is not provided', async () => {

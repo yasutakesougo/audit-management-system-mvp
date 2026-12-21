@@ -29,6 +29,8 @@ export type ExecutionRecord = {
   userId: string;
   /** ProcedureItem（時間割）のID or scheduleKey */
   scheduleItemId: string;
+  /** 支援名の保存時スナップショット。旧記録には存在しない。 */
+  supportTitleAtSave?: string;
   /** 実施ステータス */
   status: RecordStatus;
   /** status が 'triggered' の場合、発動した BIP の ID リスト */
@@ -60,6 +62,7 @@ export const executionRecordSchema = z.object({
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   userId: z.string().min(1),
   scheduleItemId: z.string().min(1),
+  supportTitleAtSave: z.string().optional(),
   status: z.enum(['completed', 'triggered', 'skipped', 'unrecorded']),
   triggeredBipIds: z.array(z.string()),
   memo: z.string(),

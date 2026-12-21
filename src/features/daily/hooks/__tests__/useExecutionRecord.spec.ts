@@ -66,6 +66,18 @@ describe('useExecutionRecord', () => {
     classifyLookup = undefined;
   });
 
+  it('saves the activity title with a new numbered procedure without changing its identity', async () => {
+    mockGetRecord.mockResolvedValue(undefined);
+    const { result } = renderHook(() => useExecutionRecord('2026-05-07', 'U001', 'procedure-2'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await act(async () => {
+      await result.current.saveRecord('completed', 'new memo', undefined, '当時の支援名');
+    });
+    expect(mockUpsertRecord).toHaveBeenCalledWith(expect.objectContaining({
+      id: '2026-05-07-U001-procedure-2', supportTitleAtSave: '当時の支援名', memo: 'new memo',
+    }), expect.anything());
+  });
+
   it('updates the concrete record key found through fallback lookup', async () => {
     mockGetRecord.mockImplementation(async (_date, userId, scheduleItemId) => {
       if (userId === 'legacy-user' && scheduleItemId === 'legacy-slot') {

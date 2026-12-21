@@ -44,6 +44,7 @@ const record = (overrides: Partial<ExecutionRecord> = {}): ExecutionRecord => ({
   userId: overrides.userId ?? 'U001',
   scheduleItemId: overrides.scheduleItemId ?? 'slot-1',
   status: overrides.status ?? 'completed',
+  ...('supportTitleAtSave' in overrides ? { supportTitleAtSave: overrides.supportTitleAtSave } : {}),
   triggeredBipIds: [],
   memo: overrides.memo ?? '',
   recordedBy: '',
@@ -114,6 +115,20 @@ describe('KioskMonthlyRecords', () => {
 
     expect(screen.getByRole('heading', { name: '支援タイトル未確認' })).toBeInTheDocument();
     expect(screen.queryByText('読めない形式の支援名')).not.toBeInTheDocument();
+  });
+
+  it('shows the saved title for a numbered procedure even if the current title changed', async () => {
+    const user = userEvent.setup();
+    const date = dayInMonth(tokyoMonth(), 8);
+    const readRecords = vi.fn(async () => [record({
+      id: `${date}-U001-procedure-2`, date, scheduleItemId: 'procedure-2',
+      supportTitleAtSave: '保存時の支援名',
+    })]);
+    render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords}
+      procedures={[{ id: 'procedure-2', activity: '並び替え後の支援名' }]} />);
+    await clickAndFinish(user, '月別記録');
+    expect(screen.getByRole('heading', { name: '保存時の支援名' })).toBeInTheDocument();
+    expect(screen.queryByText('並び替え後の支援名')).not.toBeInTheDocument();
   });
 
   it('labels a uniquely matched stable procedure ID as the current title', async () => {

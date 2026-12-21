@@ -77,6 +77,9 @@ export type ResolvedRowsFields = {
     memo?: string;
     staffName?: string;
     bipsJSON?: string;
+    supportTitleAtSave?: string;
+    /** Metadata unavailable; absence of the optional column is not confirmed. */
+    rowsFieldSchemaUnknown?: true;
 };
 
 export type ResolvedParentFields = {
