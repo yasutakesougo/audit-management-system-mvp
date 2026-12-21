@@ -5,7 +5,10 @@ import {
 import type { ExecutionRecordRepository } from '@/features/daily';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
 import { buildExecutionUserIdCandidates, normalizeExecutionUserId } from '@/features/daily';
+import { resolveMonthlySupportTitle } from '../domain/monthlySupportTitle';
 import { KioskProcedureRecordSummary } from './KioskProcedureRecordSummary';
+
+type Procedures = Parameters<typeof resolveMonthlySupportTitle>[1];
 
 type ReadRecords = NonNullable<ExecutionRecordRepository['getCompleteRecordsInRange']>;
 
@@ -32,7 +35,8 @@ const shiftMonth = (month: string, offset: number): string => {
   return new Date(Date.UTC(year, monthNumber - 1 + offset, 1)).toISOString().slice(0, 7);
 };
 
-function MonthlyResults({ userIds, month, readRecords }: {
+function MonthlyResults({ userIds, month, readRecords, procedures }: {
+  procedures: Procedures;
   userIds: readonly string[];
   month: string;
   readRecords: ReadRecords | undefined;
@@ -93,6 +97,9 @@ function MonthlyResults({ userIds, month, readRecords }: {
     <Stack component="ul" spacing={1} sx={{ pl: 2 }}>
       {result.records.map((record, index) => (
         <Box component="li" key={JSON.stringify([record.userId, record.id, index])}>
+          <Typography component="h3" variant="subtitle2">
+            {resolveMonthlySupportTitle(record, procedures)}
+          </Typography>
           <Typography>{record.date}{' '}{statusLabels[record.status]}</Typography>
           <KioskProcedureRecordSummary record={record} mode="full" />
         </Box>
@@ -101,7 +108,8 @@ function MonthlyResults({ userIds, month, readRecords }: {
   );
 }
 
-export function KioskMonthlyRecords({ userId, verifiedUserIds, userName, readRecords }: {
+export function KioskMonthlyRecords({ userId, verifiedUserIds, userName, readRecords, procedures = [] }: {
+  procedures?: Procedures;
   userId: string;
   verifiedUserIds?: readonly string[];
   userName: string;
@@ -135,6 +143,7 @@ export function KioskMonthlyRecords({ userId, verifiedUserIds, userName, readRec
                 userIds={queryIds}
                 month={month}
                 readRecords={readRecords}
+                procedures={procedures}
               />
             </>
           )}

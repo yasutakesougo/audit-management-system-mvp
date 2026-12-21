@@ -177,11 +177,11 @@ export const KioskProcedureListScreen: React.FC = () => {
     return deepLinkUserId;
   }, [deepLinkUserId, userId]);
 
-  const procedures = React.useMemo(() => {
-    const queryId = resolveProcedureUserQueryCandidates(user, userId, queryUserIdFromSearch);
-    if (!queryId) return [];
-    return procedureRepo.getByUser(queryId);
-  }, [queryUserIdFromSearch, userId, user, procedureRepo]);
+  const procedureQueryUserId = resolveProcedureUserQueryCandidates(user, userId, queryUserIdFromSearch);
+  const procedures = React.useMemo(
+    () => procedureQueryUserId ? procedureRepo.getByUser(procedureQueryUserId) : [],
+    [procedureQueryUserId, procedureRepo],
+  );
   const allPrimaryScheduleKeys = React.useMemo(() => {
     const keys = new Set<string>();
     for (const step of procedures) {
@@ -724,6 +724,9 @@ export const KioskProcedureListScreen: React.FC = () => {
                 userId={deepLinkUserId}
                 verifiedUserIds={hasFreshUserResult ? executionUserIdCandidates : undefined}
                 userName={user.FullName ?? ''}
+                procedures={hasFreshUserResult && verifiedUserCandidates.includes(procedureQueryUserId)
+                  ? procedures
+                  : undefined}
                 readRecords={executionRepo.getCompleteRecordsInRange}
               />
             </Box>

@@ -120,12 +120,14 @@ vi.mock('@/features/daily/hooks/useProcedureData', () => ({
   }),
 }));
 
+const mockMonthlyProcedures = vi.fn<(procedures: readonly { id?: string; activity: string }[] | undefined) => void>();
 const mockMonthlyUserIds = vi.fn<(ids: readonly string[] | undefined) => void>();
 vi.mock('../KioskMonthlyRecords', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../KioskMonthlyRecords')>();
   return {
     KioskMonthlyRecords: (props: React.ComponentProps<typeof actual.KioskMonthlyRecords>) => {
       mockMonthlyUserIds(props.verifiedUserIds);
+      mockMonthlyProcedures(props.procedures);
       return <actual.KioskMonthlyRecords {...props} />;
     },
   };
@@ -265,6 +267,18 @@ describe('KioskProcedureListScreen (includes local/memory-style recorded-state c
       expect(screen.getByText('記録済み')).toBeInTheDocument();
     });
   });
+
+  it.each(['success', 'loading'] as const)(
+    'passes procedure titles to the monthly dialog only for a verified user (%s)', (status) => {
+      mockUseUser.mockReturnValue({ data: asUser({ FullName: '田中 太郎' }), status, error: null });
+      mockGetRecords.mockImplementation(() => new Promise(() => {}));
+
+      render(<MemoryRouter><KioskProcedureListScreen /></MemoryRouter>);
+
+      expect(screen.getByRole('button', { name: '月別記録' })).toBeInTheDocument();
+      expect(mockMonthlyProcedures).toHaveBeenLastCalledWith(status === 'success' ? mockProcedures : undefined);
+    },
+  );
 
   it('renders a matching cached user while the individual user lookup is still loading', async () => {
     mockRouteUserId = '17';
