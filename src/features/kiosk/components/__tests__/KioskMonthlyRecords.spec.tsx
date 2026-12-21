@@ -82,6 +82,58 @@ describe('KioskMonthlyRecords', () => {
     expect(readRecords.mock.calls[0]?.[1]).toBe(`${month}-01`);
   });
 
+  it('shows the recorded title from the saved time-and-activity key instead of the current name', async () => {
+    const user = userEvent.setup();
+    const date = dayInMonth(tokyoMonth(), 8);
+    const readRecords = vi.fn(async () => [
+      record({ id: `${date}-U001-09:30|当時の移動支援`, date, scheduleItemId: '09:30|当時の移動支援' }),
+    ]);
+    render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords}
+      procedures={[{ id: 'mobility', activity: '現在の移動支援' }]} />);
+
+    await clickAndFinish(user, '月別記録');
+
+    expect(screen.getByRole('heading', { name: '当時の移動支援' })).toBeInTheDocument();
+    expect(screen.queryByText('現在の移動支援')).not.toBeInTheDocument();
+  });
+
+  it('labels a uniquely matched stable procedure ID as the current title', async () => {
+    const user = userEvent.setup();
+    const date = dayInMonth(tokyoMonth(), 8);
+    const readRecords = vi.fn(async () => [
+      record({ id: `${date}-U001-P002`, date, scheduleItemId: 'P002' }),
+    ]);
+    render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords}
+      procedures={[{ id: 'P002', activity: '食事の見守り' }]} />);
+
+    await clickAndFinish(user, '月別記録');
+
+    expect(screen.getByRole('heading', { name: '食事の見守り（現行手順名）' })).toBeInTheDocument();
+  });
+
+  it.each(['procedure-2', 'P002', 'P003', '09:30|根拠のない名称'])(
+    'does not guess a title for an unverified procedure key: %s', async (scheduleItemId) => {
+      const user = userEvent.setup();
+      const date = dayInMonth(tokyoMonth(), 8);
+      const readRecords = vi.fn(async () => [record({
+        id: scheduleItemId.includes('|') ? 'legacy-row-without-title' : `${date}-U001-${scheduleItemId}`,
+        date,
+        scheduleItemId,
+      })]);
+      render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords}
+        procedures={[
+          { id: 'procedure-2', activity: '入れ替え後の支援' },
+          { id: 'P002', activity: '重複候補1' },
+          { id: 'P002', activity: '重複候補2' },
+        ]} />);
+
+      await clickAndFinish(user, '月別記録');
+
+      expect(screen.getByRole('heading', { name: '支援タイトル未確認' })).toBeInTheDocument();
+      expect(screen.queryByText(/入れ替え後の支援|重複候補|根拠のない名称/)).not.toBeInTheDocument();
+    },
+  );
+
   it('shows the verified numeric-ID record and never shows another user', async () => {
     const user = userEvent.setup();
     const date = dayInMonth(tokyoMonth(), 8);
