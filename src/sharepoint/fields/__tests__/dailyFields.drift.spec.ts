@@ -112,10 +112,13 @@ describe('DAILY_RECORD_CANONICAL_CANDIDATES drift', () => {
 // ── RowAggregate ─────────────────────────────────────────────────────────────
 
 describe('DAILY_RECORD_ROW_AGGREGATE_CANDIDATES drift', () => {
-  it('標準名がそのまま解決される（drift なし）', () => {
+  it.each([
+    { schema: '標準', titleField: ['SupportTitleAtSave'] },
+    { schema: '旧', titleField: [] },
+  ])('$schema スキーマで必須列を解決し、任意の保存時支援名だけを区別する', ({ titleField }) => {
     const available = new Set([
       'Title', 'ParentID', 'UserCode', 'RecordDate', 'Status', 'ReporterName', 'Payload', 'Kind', 'Group', 'SpecialNote', 'Version', 'CommitId',
-      'RecordedAt', 'RowNo', 'Memo', 'StaffName', 'BipsJSON', 'RowKey',
+      'RecordedAt', 'RowNo', 'Memo', 'StaffName', 'BipsJSON', 'RowKey', ...titleField,
     ]);
     const { resolved, missing } = resolveInternalNamesDetailed(
       available,
@@ -125,7 +128,9 @@ describe('DAILY_RECORD_ROW_AGGREGATE_CANDIDATES drift', () => {
     expect(resolved.userId).toBe('UserCode');
     expect(resolved.recordDate).toBe('RecordDate');
     expect(resolved.commitId).toBe('CommitId');
-    expect(missing).toHaveLength(0);
+    expect(resolved.supportTitleAtSave).toBe(titleField[0]);
+    expect(missing).toEqual(titleField.length > 0 ? [] : ['supportTitleAtSave']);
+    expect(areEssentialFieldsResolved(resolved, DAILY_RECORD_ROW_AGGREGATE_ESSENTIALS)).toBe(true);
   });
 
   it('cr013_personId が userId として解決される', () => {
