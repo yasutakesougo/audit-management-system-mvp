@@ -77,6 +77,7 @@ export type ResolvedRowsFields = {
     memo?: string;
     staffName?: string;
     bipsJSON?: string;
+    supportTitleAtSave?: string;
 };
 
 export type ResolvedParentFields = {

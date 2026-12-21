@@ -196,9 +196,12 @@ export function useExecutionStore() {
         finalMemo = existing.memo;
       }
 
+      const { supportTitleAtSave: requestedTitle, ...recordFields } = normalizedRecord;
+      const savedTitle = existing ? existing.supportTitleAtSave : requestedTitle?.trim();
       const mergedRecord: ExecutionRecord = {
-        ...normalizedRecord,
+        ...recordFields,
         memo: finalMemo,
+        ...(savedTitle ? { supportTitleAtSave: savedTitle } : {}),
       };
 
       const updated =

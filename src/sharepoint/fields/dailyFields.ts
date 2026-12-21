@@ -159,6 +159,7 @@ export const DAILY_RECORD_ROW_AGGREGATE_CANDIDATES = {
   memo: ['Memo', 'Observation', 'Payload', 'payload'],
   staffName: ['StaffName', 'RecordedBy'],
   bipsJSON: ['BipsJSON', 'cr013_bipsJSON'],
+  supportTitleAtSave: ['SupportTitleAtSave'],
 } as const;
 
 export const DAILY_RECORD_ROW_AGGREGATE_ESSENTIALS: (keyof typeof DAILY_RECORD_ROW_AGGREGATE_CANDIDATES)[] = [

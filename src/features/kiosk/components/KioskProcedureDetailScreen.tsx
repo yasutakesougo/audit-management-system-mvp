@@ -905,7 +905,7 @@ export const KioskProcedureDetailScreen: React.FC = () => {
       void refreshRecordRef.current();
     };
     try {
-      const result = await saveRecord('completed', finalMemo);
+      const result = await saveRecord('completed', finalMemo, undefined, procedure?.activity);
       const confirmationMatchesAttempt = (value: ShapedSaveConfirmation) => (
         value.identityKey === liveIdentityKeyRef.current
         && value.generation === liveIdentityGenerationRef.current

@@ -1,5 +1,5 @@
 type ProcedureTitle = { id?: string; activity: string };
-type SavedSlot = { id: string; date: string; userId: string; scheduleItemId: string };
+type SavedSlot = { id: string; date: string; userId: string; scheduleItemId: string; supportTitleAtSave?: string };
 
 const unknownTitle = '支援タイトル未確認';
 const clockTime = '(?:[01]?\\d|2[0-3]):[0-5]\\d';
@@ -15,6 +15,9 @@ export function resolveMonthlySupportTitle(
   record: SavedSlot,
   procedures: readonly ProcedureTitle[],
 ): string {
+  const savedTitle = record.supportTitleAtSave?.trim();
+  if (savedTitle) return savedTitle;
+
   const key = record.scheduleItemId;
   // Do not recover a title from rowNo or another inferred repository fallback.
   if (!key || record.id !== `${record.date}-${record.userId}-${key}`) return unknownTitle;

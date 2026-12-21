@@ -316,7 +316,7 @@ describe('KioskProcedureDetailScreen (memory provider URL for local UI behavior 
     expect(screen.queryByDisplayValue('previous-user-test-memo')).toBeNull();
     fireEvent.change(screen.getByTestId('kiosk-observation-memo'), { target: { value: 'new-user-only-test' } });
     fireEvent.click(screen.getByTestId('kiosk-observation-submit'));
-    await waitFor(() => expect(mockSaveRecord).toHaveBeenCalledWith('completed', '【メモ】new-user-only-test'));
+    await waitFor(() => expect(mockSaveRecord).toHaveBeenCalledWith('completed', '【メモ】new-user-only-test', undefined, mockProcedures[0].activity));
   });
 
   it('drops the old-code record when the same route resolves to a new canonical user code', async () => {
@@ -445,7 +445,7 @@ describe('KioskProcedureDetailScreen (memory provider URL for local UI behavior 
 
     const expectedMemo = `【様子】不安そう\n【対応】声かけ\n【変化】途中で落ち着いた\n【メモ】追加メモテスト`;
     await waitFor(() => {
-      expect(mockSaveRecord).toHaveBeenCalledWith('completed', expectedMemo);
+      expect(mockSaveRecord).toHaveBeenCalledWith('completed', expectedMemo, undefined, mockProcedures[0].activity);
     });
     await waitFor(() => {
       expect(screen.getByText('記録を保存しました')).toBeInTheDocument();

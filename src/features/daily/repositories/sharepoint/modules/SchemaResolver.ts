@@ -292,6 +292,7 @@ export class DailyRecordSchemaResolver {
             memo: resolved.memo,
             staffName: resolved.staffName,
             bipsJSON: resolved.bipsJSON,
+            supportTitleAtSave: resolved.supportTitleAtSave,
         };
 
         return this.resolvedRowsFields;

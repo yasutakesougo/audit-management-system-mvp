@@ -221,6 +221,7 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     if (rf.memo) fields.add(rf.memo);
     if (rf.staffName) fields.add(rf.staffName);
     if (rf.bipsJSON) fields.add(rf.bipsJSON);
+    if (rf.supportTitleAtSave) fields.add(rf.supportTitleAtSave);
     return Array.from(fields).join(',');
   }
 
@@ -1028,8 +1029,11 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
       finalMemo = existing.memo;
     }
 
+    const { supportTitleAtSave: requestedTitle, ...recordFields } = normalizedRecord;
+    const savedTitle = existing ? existing.supportTitleAtSave : (rf.supportTitleAtSave ? requestedTitle?.trim() : undefined);
     const mergedRecord = {
-      ...normalizedRecord,
+      ...recordFields,
+      ...(savedTitle ? { supportTitleAtSave: savedTitle } : {}),
       memo: finalMemo,
     };
 
@@ -1066,6 +1070,7 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     // Title is needed for POST (creation) but often ignored in MERGE if it doesn't change
     if (!existing) {
       rawBody[DAILY_RECORD_FIELDS.title] = mergedRecord.id;
+      if (rf.supportTitleAtSave && savedTitle) rawBody[rf.supportTitleAtSave] = savedTitle;
     }
 
     const body = this.filterPayload(this.childListTitle, rawBody);
@@ -1200,6 +1205,7 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     // Build dynamic select to avoid querying non-existent columns
     const selectFields = ['Id', 'Title', 'Created', 'Modified', rf.userId, rf.status, rf.payload, rf.recordedAt];
     if (rf.rowKey) selectFields.push(rf.rowKey);
+    if (rf.supportTitleAtSave) selectFields.push(rf.supportTitleAtSave);
     if (rf.rowNo) selectFields.push(rf.rowNo);
     if (rf.memo) selectFields.push(rf.memo);
     if (rf.staffName) selectFields.push(rf.staffName);
@@ -1362,7 +1368,12 @@ export class SharePointExecutionRecordRepository implements ExecutionRecordRepos
     }
 
 
+    const supportTitleAtSave = rf.supportTitleAtSave
+      ? readSharePointText(item[rf.supportTitleAtSave]).trim()
+      : '';
+
     return {
+      ...(supportTitleAtSave ? { supportTitleAtSave } : {}),
       id: title,
       date, 
       userId,
