@@ -80,84 +80,183 @@ jobs:
   e2e-health:
     name: E2E health
     needs: [static-health, unit-health]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      CI: 'true'
+      NODE_ENV: test
+      TZ: Asia/Tokyo
+      VITE_SCHEDULES_TZ: Asia/Tokyo
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '0'
+      DEEP_FORCE_SHAREPOINT: '1'
+      DEEP_DATA_PROVIDER: sharepoint
+      DEEP_DEMO_MODE: '0'
+      DEEP_FEATURE_USERS_SP: '1'
+      PLAYWRIGHT_WEB_SERVER_COMMAND: 'false'
+      PLAYWRIGHT_SKIP_BUILD: '1'
+      PLAYWRIGHT_BASE_URL: http://127.0.0.1:5173
+      PLAYWRIGHT_WEB_SERVER_URL: http://127.0.0.1:5173
+      PW_USE_PREVIEW: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify Nightly isolation and evidence contracts
+        run: node --test scripts/ci/__tests__/verify-nightly-e2e.spec.mjs scripts/ci/__tests__/nightly-health-workflow-contract.spec.mjs
+      - run: npx playwright install --with-deps chromium
+      - name: Establish verified loopback-only namespace
+        id: isolation
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Build and verify isolated nightly preview
+        id: preview
+        env:
+          NODE_ENV: production
+        run: |
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          mkdir -m 700 reports/nightly-ci-private reports/nightly-ci-safe
+          export VITE_ALLOW_SHAREPOINT_OUTSIDE_SPFX=1 E2E_REQUIRE_SCHEDULE_DATA=1 E2E_SP_STUBS=1
+          npm run build -- --config vite.ci-loopback.config.ts > reports/nightly-ci-private/build.log 2>&1
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          setsid npm run preview -- --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > reports/nightly-ci-private/preview.log 2>&1 < /dev/null &
+          node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
+      - name: Verify complete synthetic and live diagnostic inventory
+        id: inventory
+        run: |
+          set -euo pipefail
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          export VITE_ALLOW_SHAREPOINT_OUTSIDE_SPFX=1 E2E_REQUIRE_SCHEDULE_DATA=1 E2E_SP_STUBS=1
+          private=reports/nightly-ci-private
+          npx playwright test --project=chromium --list --reporter=json > "$private/full.json" 2> "$private/full.log"
+          npx playwright test --project=chromium --grep-invert '@live-sp' --list --reporter=json > "$private/synthetic.json" 2> "$private/synthetic.log"
+          # Diagnostic inventory only; these tests are never executed by Nightly.
+          npx playwright test --project=chromium --grep '@live-sp' --list --reporter=json > "$private/live.json" 2> "$private/live.log"
+          npx playwright test tests/e2e/transport-assignments-save-reflects-in-today.spec.ts \
+            tests/e2e/transport-assignments-week-bulk-apply-reflects-in-today.spec.ts \
+            tests/e2e/exception-center.transport-missing-driver-flow.spec.ts \
+            tests/e2e/transport-course-users-update-reflects-in-transport-assignments.spec.ts \
+            --project=chromium --workers=1 --list --reporter=json > "$private/critical.json" 2> "$private/critical.log"
+          ISOLATED_STEP
+          bash scripts/ci/browser-step-isolated.sh run "$script"
+          node scripts/ci/verify-nightly-e2e.mjs reports/nightly-ci-private plan > reports/nightly-ci-safe/plan.json
+      - name: E2E (nightly transport critical)
+        id: critical
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT: reports/nightly-ci-private/critical.xml
+        run: |
+          set -euo pipefail
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          export VITE_ALLOW_SHAREPOINT_OUTSIDE_SPFX=1 E2E_REQUIRE_SCHEDULE_DATA=1 E2E_SP_STUBS=1
+          npx playwright test tests/e2e/transport-assignments-save-reflects-in-today.spec.ts \
+            tests/e2e/transport-assignments-week-bulk-apply-reflects-in-today.spec.ts \
+            tests/e2e/exception-center.transport-missing-driver-flow.spec.ts \
+            tests/e2e/transport-course-users-update-reflects-in-transport-assignments.spec.ts \
+            --project=chromium --workers=1 > reports/nightly-ci-private/critical-execution.log 2>&1
+          ISOLATED_STEP
+          rc=0
+          bash scripts/ci/browser-step-isolated.sh run "$script" || rc=$?
+          node scripts/ci/verify-nightly-e2e.mjs reports/nightly-ci-private critical > reports/nightly-ci-safe/critical.json
+          test "$rc" -eq 0
+      - name: E2E (nightly health)
+        id: broad
+        env:
+          PLAYWRIGHT_JUNIT_OUTPUT: reports/nightly-ci-private/broad.xml
+        run: |
+          set -euo pipefail
+          script="$(mktemp)"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          export VITE_ALLOW_SHAREPOINT_OUTSIDE_SPFX=1 E2E_REQUIRE_SCHEDULE_DATA=1 E2E_SP_STUBS=1
+          npx playwright test --project=chromium --grep-invert '@live-sp' > reports/nightly-ci-private/broad-execution.log 2>&1
+          ISOLATED_STEP
+          rc=0
+          bash scripts/ci/browser-step-isolated.sh run "$script" || rc=$?
+          node scripts/ci/verify-nightly-e2e.mjs reports/nightly-ci-private broad > reports/nightly-ci-safe/broad.json
+          test "$rc" -eq 0
+      - name: Summarize isolated nightly E2E
+        if: always()
+        run: |
+          {
+            echo '## Nightly synthetic E2E (not live diagnostics)'
+            echo 'Isolation: ${{ steps.isolation.outcome }}; preview: ${{ steps.preview.outcome }}; inventory: ${{ steps.inventory.outcome }}'
+            echo 'Transport critical: ${{ steps.critical.outcome }}; broad: ${{ steps.broad.outcome }}'
+            echo 'The three @live-sp diagnostics are inventory-only and NOT RUN.'
+            for name in plan critical broad; do
+              if [[ -f "reports/nightly-ci-safe/$name.json" ]]; then
+                echo "### $name"
+                echo '~~~json'
+                cat "reports/nightly-ci-safe/$name.json"
+                echo '~~~'
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload sanitized nightly E2E counts
+        if: always() && (steps.inventory.outcome == 'success' || steps.inventory.outcome == 'failure')
+        uses: actions/upload-artifact@v6
+        with:
+          name: nightly-isolated-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            reports/nightly-ci-safe/plan.json
+            reports/nightly-ci-safe/critical.json
+            reports/nightly-ci-safe/broad.json
+          retention-days: 7
+          if-no-files-found: error
+      - name: Remove isolated namespace
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
+
+  perf-health:
+    name: Perf health
+    needs: [static-health, unit-health]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - name: E2E (nightly transport critical)
-        run: npm run test:e2e:transport:critical
-        env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-
-          # Nightly uses SharePoint stubs for robust validation
-          VITE_SKIP_SHAREPOINT: "0"
-          VITE_ALLOW_SHAREPOINT_OUTSIDE_SPFX: "1"
-
-          # Require-data smoke: catch zero-data regressions
-          E2E_REQUIRE_SCHEDULE_DATA: "1"
-          # Force stub mode to avoid write tests in nightly
-          E2E_SP_STUBS: "1"
-
-          VITE_SP_SCOPE_DEFAULT: ${{ secrets.VITE_SP_SCOPE_DEFAULT }}
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: E2E (nightly health)
-        run: npm run ci:e2e
-        env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-
-          # Nightly uses SharePoint stubs for robust validation
-          VITE_SKIP_SHAREPOINT: "0"
-          VITE_ALLOW_SHAREPOINT_OUTSIDE_SPFX: "1"
-
-          # Require-data smoke: catch zero-data regressions
-          E2E_REQUIRE_SCHEDULE_DATA: "1"
-          # Force stub mode to avoid write tests in nightly
-          E2E_SP_STUBS: "1"
-
-          VITE_SP_SCOPE_DEFAULT: ${{ secrets.VITE_SP_SCOPE_DEFAULT }}
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-
-  perf-health:
-    name: Perf health
-    needs: [static-health, unit-health]
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
       - name: Perf report (LHCI + Web Vitals)
-        run: node scripts/ci/run-perf-with-diagnostics.mjs
+        id: isolated_perf
+        run: bash scripts/ci/run-perf-isolated.sh perf
         env:
-          VITE_E2E: "1"
-          VITE_SKIP_LOGIN: "1"
-          VITE_E2E_MSAL_MOCK: "1"
-          VITE_SKIP_SHAREPOINT: "1"
-          VITE_DEMO_MODE: "1"
-          NOTIFY_WEBHOOK_URL: ${{ secrets.NOTIFY_WEBHOOK_URL }}
-      - name: Upload perf summary artifact
-        if: always()
-        uses: actions/upload-artifact@v4
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/nightly-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
+      - name: Upload isolated perf evidence
+        if: always() && (steps.isolated_perf.outcome == 'success' || steps.isolated_perf.outcome == 'failure')
+        uses: actions/upload-artifact@v6
         with:
-          name: perf-summary
-          path: |
-            reports/perf-summary.md
-            reports/perf-summary.json
-            lhci-results.json
-            reports/lhci-diagnostics/
-            .lighthouseci/
-            lhci-artifacts/
+          name: nightly-isolated-perf
+          path: ${{ runner.temp }}/nightly-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
+          if-no-files-found: error
+          retention-days: 7
 
   notify-failure:
     name: Notify failure
