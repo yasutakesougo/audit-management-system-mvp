@@ -129,3 +129,115 @@ describe("E2E Deep workflow evidence contract", () => {
     assert.match(workflow, /--run-attempt "\$\{\{ github\.run_attempt \}\}"/);
   });
 });
+
+describe("Deep daily transport and Integration evidence", () => {
+  it("requires exact same-head, exact-run transport and Integration inventory; rejects empty, skipped, stale or missing evidence", async () => {
+    const { auditLightDay } = await import("../verify-deep-light-day.mjs");
+    const head = "a".repeat(40);
+    const inventory = { suites: [{ title: "", file: "", specs: [
+      { file: "transport.spec.ts", title: "case", tests: [{ projectName: "chromium" }] },
+    ] }] };
+    const integrationInventory = { suites: [{ title: "", file: "", specs: [ 
+      { file: "integration.spec.ts", title: "case", tests: [{ projectName: "chromium" }] },
+    ] }] };
+    const junit = (file, body = "") => `<testsuite><testcase classname="${file}" name="case">${body}</testcase></testsuite>`;
+    const input = {
+      head, runId: "123", attempt: "1", transportJob: "success", integrationJob: "success",
+      taxonomy: { schemaVersion: 2, status: "available", metadata: { headSha: head, lane: "transport-date-check" }, failed: 0, failureKeys: [] },
+      bootstrap: { error: null, pageErrors: [], requestFailures: [] },
+      transportAudit: { head_sha: head, checkout_sha: head, lane: "transport-date-check", setup_failure_step: "none", direct_cancellation: false, deep_tests_outcome: "success" },
+      integrationAudit: { source_head_sha: head, checkout_sha: head, test_outcome: "success" },
+      transportInventory: inventory, integrationInventory,
+      transportJUnit: junit("transport.spec.ts"), integrationJUnit: junit("integration.spec.ts"),
+    };
+    assert.equal(auditLightDay(input).status, "pass");
+    for (const patch of [
+      { transportJob: "failure" }, { transportJob: "cancelled" }, { integrationJob: "skipped" },
+      { integrationJob: "failure" }, { transportAudit: null }, { integrationAudit: null }, { bootstrap: null },
+      { bootstrap: { ...input.bootstrap, pageErrors: ["error"] } },
+      { bootstrap: { ...input.bootstrap, requestFailures: [{}] } },
+      { bootstrap: { ...input.bootstrap, error: "error" } },
+      { runId: "" }, { attempt: "2" },
+      { taxonomy: { ...input.taxonomy, metadata: { ...input.taxonomy.metadata, headSha: "b".repeat(40) } } },
+      { taxonomy: { ...input.taxonomy, failed: 1, failureKeys: ["x"] } },
+      { transportAudit: { ...input.transportAudit, direct_cancellation: true } },
+      { transportAudit: { ...input.transportAudit, deep_tests_outcome: "skipped" } },
+      { integrationAudit: { ...input.integrationAudit, checkout_sha: "b".repeat(40) } },
+      { integrationAudit: { ...input.integrationAudit, test_outcome: "failure" } },
+      { transportJUnit: "<testsuite/>" },
+      { transportJUnit: junit("transport.spec.ts", "<skipped/>") },
+      { integrationJUnit: junit("integration.spec.ts", "<failure/>") },
+      { integrationJUnit: junit("wrong.spec.ts") },
+      { integrationJUnit: junit("integration.spec.ts") + junit("integration.spec.ts") },
+      { integrationInventory: { suites: [] } },
+    ]) assert.equal(auditLightDay({ ...input, ...patch }).status, "fail", JSON.stringify(patch));
+  });
+});
+
+describe("Deep schedule routing", () => {
+  it("executes the real selector for every weekday and both manual lanes", async () => {
+    const { parse } = await import("yaml");
+    const { spawnSync } = await import("node:child_process");
+    const os = await import("node:os");
+    const config = parse(workflow);
+    const schedules = config.on.schedule.map(s => s.cron);
+    assert.deepEqual(schedules, ["0 2 * * 1-6", "0 2 * * 0"]);
+    const selector = config.jobs["select-deep-lanes"].steps.find(s => s.id === "emit");
+    assert.equal(selector.env.SCHEDULE_CRON, "${{ github.event.schedule }}");
+    const script = selector.run.match(/node <<'NODE'\n([\s\S]*?)\nNODE/)[1];
+    const outputDir = fs.mkdtempSync(path.join(os.tmpdir(), "deep-routing-"));
+    const invoke = (event, cron = "", lane = "") => {
+      const out = path.join(outputDir, "out");
+      fs.rmSync(out, { force: true });
+      const r = spawnSync(process.execPath, ["-e", script], {
+        env: { ...process.env, EVENT_NAME: event, SCHEDULE_CRON: cron, INPUT_LANE: lane, GITHUB_OUTPUT: out },
+        encoding: "utf8",
+      });
+      if (r.status !== 0) return null;
+      const v = fs.readFileSync(out, "utf8").match(/matrix<<EOF\n(.*)\nEOF\nscope=(.*)\n/);
+      return { lanes: JSON.parse(v[1]).include.map(l => l.lane), scope: v[2] };
+    };
+    const full = ["app-a11y", "fixture-memory", "sp-stub", "transport-date-check", "implementation-hot", "general"];
+    try {
+      for (let day = 0; day < 7; day++) {
+        const matching = schedules.filter(s => {
+          const d = s.split(" ").at(-1);
+          return d === "0" ? day === 0 : day >= 1 && day <= 6;
+        });
+        assert.equal(matching.length, 1, "exactly one scheduled trigger per weekday");
+        assert.deepEqual(invoke("schedule", matching[0]), day === 0
+          ? { lanes: full, scope: "full" }
+          : { lanes: ["transport-date-check"], scope: "light" });
+      }
+      for (const event of ["push", "pull_request"]) assert.deepEqual(invoke(event), { lanes: full, scope: "full" });
+      assert.deepEqual(invoke("workflow_dispatch", "", "all"), { lanes: full, scope: "full" });
+      assert.deepEqual(invoke("workflow_dispatch", "", ""), { lanes: full, scope: "full" });
+      assert.deepEqual(invoke("workflow_dispatch", "", "transport-date-check"), { lanes: ["transport-date-check"], scope: "manual-single" });
+      assert.equal(invoke("workflow_dispatch", "", "bad-lane"), null);
+      for (const cron of ["", "0 2 * * *", "0 4 * * 0"]) assert.equal(invoke("schedule", cron), null);
+      assert.equal(invoke("unknown"), null);
+    } finally { fs.rmSync(outputDir, { recursive: true, force: true }); }
+  });
+
+  it("keeps integration and all six-lane evidence on full days and never emits a false union on light days", async () => {
+    const { parse } = await import("yaml");
+    const c = parse(workflow), jobs = c.jobs;
+    assert.deepEqual(c.on.push.branches, ["main"]);
+    assert.deepEqual(c.on.pull_request.branches, ["main"]);
+    assert.deepEqual(c.on.workflow_dispatch.inputs.lane.options, ["all", "transport-date-check"]);
+    assert.equal(jobs["deep-tests-integration"].if, "github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.lane != 'transport-date-check')");
+    assert.equal(jobs["deep-lane-union-audit"].if, "always() && needs.select-deep-lanes.outputs.scope != 'light' && (github.event_name != 'workflow_dispatch' || inputs.lane != 'transport-date-check')");
+    const light = jobs["deep-light-day-verdict"];
+    assert.equal(light.if, "always() && github.event_name == 'schedule' && needs.select-deep-lanes.outputs.scope == 'light'");
+    assert.deepEqual(new Set(light.needs), new Set(["select-deep-lanes","deep-tests-chromium","deep-tests-integration"]));
+    assert.equal(c.concurrency["cancel-in-progress"], "${{ github.event_name != 'schedule' }}");
+    assert.match(c.concurrency.group, /github\.event_name == 'schedule' && format\('e2e-deep-schedule-\{0\}-\{1\}', github\.event\.schedule, github\.ref\)/);
+    assert.match(c.concurrency.group, /e2e-deep-single-\{0\}-\{1\}/);
+    assert.match(c.concurrency.group, /e2e-deep-\{0\}/);
+    assert.equal(light.steps.find(s => s.name === "Establish verified loopback-only namespace").run, "bash scripts/ci/browser-step-isolated.sh setup");
+    assert.equal(light.steps.find(s => s.name === "Verify only daily scope (not full union)").if, "always()");
+    assert.equal(light.steps.filter(s => s.uses?.startsWith("actions/download-artifact")).length, 5);
+    assert.equal(light.steps.some(s => s.uses?.startsWith("actions/upload-artifact")), false);
+    assert.doesNotMatch(JSON.stringify(light), /secrets\.|merge-deep-e2e-lanes\.mjs/);
+  });
+});
