@@ -74,6 +74,7 @@ jobs:
             reports/nightly-memory/shard-${{ matrix.shard }}.log
             reports/nightly-memory/shard-${{ matrix.shard }}.jsonl
             reports/nightly-memory/shard-${{ matrix.shard }}-summary.json
+          retention-days: 14
           if-no-files-found: warn
 
   e2e-health:
