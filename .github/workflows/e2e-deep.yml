@@ -785,12 +785,12 @@ jobs:
 
     steps:
       - name: Checkout exact source head
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
           persist-credentials: false
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -835,27 +835,27 @@ jobs:
           node scripts/ci/stage-deep-safe-evidence.mjs inventory expected-transport-inventory.json expected-transport-safe.json
           node scripts/ci/stage-deep-safe-evidence.mjs inventory expected-integration-inventory.json expected-integration-safe.json
       - name: Download exact transport taxonomy
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: taxonomy-deep-${{ github.run_id }}-transport-date-check
           path: light-taxonomy
       - name: Download exact transport JUnit
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: junit-e2e-deep-${{ github.run_id }}-transport-date-check
           path: light-junit
       - name: Download exact transport cancellation audit
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: cancel-audit-deep-${{ github.run_id }}-transport-date-check
           path: light-audit
       - name: Download exact transport bootstrap diagnostics
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: e2e-bootstrap-diagnostics-${{ github.run_id }}-transport-date-check-${{ github.run_attempt }}
           path: light-bootstrap
       - name: Download exact Integration evidence
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           name: integration-results-${{ github.run_number }}
           path: light-integration
