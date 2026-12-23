@@ -117,6 +117,18 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   console.log('FAST_PREFETCH ' + JSON.stringify(result));
   console.log('FAST_PREFETCH_CASES ' + JSON.stringify(cases));
   console.log('FAST_PREFETCH_PHASES ' + JSON.stringify(phases));
+  if (phases.shell) {
+    console.log('FAST_PREFETCH_SHELL_PHASE ' + phases.shell.phase);
+    for (const signal of phases.shell.signals) console.log('FAST_PREFETCH_SHELL_SIGNAL ' + signal);
+    const schedules = phases.shell.schedules;
+    if (schedules) {
+      console.log('FAST_PREFETCH_SHELL_POINTER ' + schedules.entered);
+      for (const key of ['route', 'forms', 'overlay']) {
+        for (const status of schedules[key]) console.log('FAST_PREFETCH_SHELL_SPAN ' + key + ' ' + status);
+      }
+      for (const response of schedules.moduleResponses) console.log('FAST_PREFETCH_SHELL_MODULE ' + response);
+    }
+  }
   if (phases.offline) {
     console.log('FAST_PREFETCH_OFFLINE_PHASE ' + phases.offline.phase);
     for (const signal of phases.offline.signals) console.log('FAST_PREFETCH_OFFLINE_SIGNAL ' + signal);
