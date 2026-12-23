@@ -6,11 +6,12 @@ on:
     - cron: '0 21 * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   runtime-patrol:
+    # Operational HOLD: reactivation requires a separately reviewed safe target.
+    if: ${{ false }}
     name: Telemetry & Drift Analysis
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -149,3 +150,15 @@ jobs:
           
           git commit -m "chore(ops): nightly runtime patrol report for ${TODAY} (JST)"
           git push
+
+  operational-hold:
+    name: Operational HOLD (no live checks)
+    runs-on: ubuntu-24.04
+    permissions: {}
+    timeout-minutes: 5
+    steps:
+      - name: Record deliberately blocked status
+        run: |
+          printf '%s\n' 'status=BLOCKED_NOT_RUN' 'reason=RUNTIME_WRITE_PATH_NOT_APPROVED' \
+            "run=$GITHUB_RUN_ID attempt=$GITHUB_RUN_ATTEMPT sha=$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          exit 1
