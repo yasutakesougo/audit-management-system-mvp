@@ -14,12 +14,17 @@ for(const [name,legacy,cron,reason] of workflows)test(name+' explicitly blocks l
  assert.deepEqual(wf.on.schedule,[{cron}]);assert.ok(Object.hasOwn(wf.on,'workflow_dispatch'));
  assert.deepEqual(Object.keys(wf.on).sort(),['schedule','workflow_dispatch']);
  assert.deepEqual(wf.permissions,{});
- assert.deepEqual(Object.keys(wf.jobs).sort(),[legacy,'operational-hold'].sort());
- assert.equal(wf.jobs[legacy].if,'${{ false }}');assert.ok(!wf.jobs[legacy].permissions);
+ assert.deepEqual(Object.keys(wf.jobs),['operational-hold']);
+ assert.ok(!Object.hasOwn(wf.jobs,legacy));
+ assert.deepEqual(Object.keys(wf).sort(),name==='nightly-runtime-patrol'?['jobs','name','on','permissions']:['concurrency','jobs','name','on','permissions']);
+ assert.deepEqual(Object.keys(wf.on.workflow_dispatch??{}),name==='nightly-zombie-purge'?['inputs']:[]);
+ if(name==='nightly-zombie-purge') assert.deepEqual(wf.on.workflow_dispatch.inputs,{autoConfirm:{description:'Force auto-confirm (danger)',required:false,default:'false'}});
+ assert.deepEqual(wf.concurrency,name==='nightly-runtime-patrol'?undefined:{group:name,'cancel-in-progress':name!=='nightly-zombie-purge'});
  const hold=wf.jobs['operational-hold'];
  assert.equal(hold['runs-on'],'ubuntu-24.04');
  assert.deepEqual(hold.permissions,{});
- assert.ok(!hold.if&&!hold.needs&&!hold.environment&&!hold.env);
+ assert.deepEqual(Object.keys(hold).sort(),['name','permissions','runs-on','steps','timeout-minutes']);
+ assert.equal(hold['timeout-minutes'],5);
  assert.equal(hold.steps.length,1);
  assert.deepEqual(Object.keys(hold.steps[0]).sort(),['name','run'].sort());
  assert.equal(hold.steps[0].run,
