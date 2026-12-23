@@ -242,6 +242,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      - name: Verify Nightly Perf evidence binding
+        run: node --test scripts/ci/__tests__/bind-nightly-perf-evidence.spec.mjs
       - run: npx playwright install --with-deps chromium
       - name: Perf report (LHCI + Web Vitals)
         id: isolated_perf
@@ -249,8 +251,16 @@ jobs:
         env:
           PERF_CANDIDATE_SHA: ${{ github.sha }}
           PERF_EVIDENCE: ${{ runner.temp }}/nightly-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
-      - name: Upload isolated perf evidence
+      - name: Bind and validate isolated perf evidence identity
+        id: bind_perf
         if: always() && (steps.isolated_perf.outcome == 'success' || steps.isolated_perf.outcome == 'failure')
+        run: node scripts/ci/bind-nightly-perf-evidence.mjs
+        env:
+          PERF_CANDIDATE_SHA: ${{ github.sha }}
+          PERF_EVIDENCE: ${{ runner.temp }}/nightly-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
+          ISOLATED_PERF_OUTCOME: ${{ steps.isolated_perf.outcome }}
+      - name: Upload isolated perf evidence
+        if: always() && steps.bind_perf.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: nightly-isolated-perf

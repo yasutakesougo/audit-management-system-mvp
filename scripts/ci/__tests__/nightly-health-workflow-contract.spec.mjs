@@ -38,3 +38,16 @@ test('only safe count evidence and fresh isolated Perf JSON uploaded',()=>{
  const perfUpload=byName(p,'Upload isolated perf evidence').with;
  assert.equal(perfUpload.path,perf.env.PERF_EVIDENCE);assert.equal(perfUpload['retention-days'],7);assert.equal(perfUpload['if-no-files-found'],'error');
 });
+test('Perf evidence identity is checked before upload and preserves original outcome',()=>{
+ const bind=byId(p,'bind_perf'), perf=byId(p,'isolated_perf'), upload=byName(p,'Upload isolated perf evidence');
+ assert.ok(bind);
+ assert.ok(p.steps.indexOf(perf)<p.steps.indexOf(bind)&&p.steps.indexOf(bind)<p.steps.indexOf(upload));
+ assert.equal(bind.run,'node scripts/ci/bind-nightly-perf-evidence.mjs');
+ assert.equal(bind.if,"always() && (steps.isolated_perf.outcome == 'success' || steps.isolated_perf.outcome == 'failure')");
+ assert.equal(bind.env.PERF_CANDIDATE_SHA,perf.env.PERF_CANDIDATE_SHA);
+ assert.equal(bind.env.PERF_EVIDENCE,perf.env.PERF_EVIDENCE);
+ assert.equal(bind.env.ISOLATED_PERF_OUTCOME,'${{ steps.isolated_perf.outcome }}');
+ assert.equal(upload.if,"always() && steps.bind_perf.outcome == 'success'");
+ assert.equal(bind['continue-on-error'],undefined);
+ assert.ok(p.steps.some(s=>s.run==='node --test scripts/ci/__tests__/bind-nightly-perf-evidence.spec.mjs'));
+});

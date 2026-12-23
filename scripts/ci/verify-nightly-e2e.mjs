@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {createHash} from 'node:crypto';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {playwrightExpectedIdentities,junitTestCases} from './merge-deep-e2e-lanes.mjs';
@@ -26,6 +27,25 @@ export function verifyPlan({full,synthetic,live,critical}){
  if(!exact(keyFiles,new Set(criticalFiles))||[...key].some(x=>!safe.has(x))||!exact(key,new Set([...safe].filter(x=>criticalFiles.includes(fileOf(x))))))fail('INVALID_CRITICAL_INVENTORY');
  return {full:all.size,synthetic:safe.size,liveExcluded:external.size,critical:key.size};
 }
+// Emit only stable hashes of verified expected identities, known critical
+// filenames, bounded line numbers and a finite classification. Never emit
+// the XML title, error content, paths, trace, screenshots or data.
+function safeFailureDetails(cases,xml){
+ const bodies=[...xml.matchAll(/<testcase\b([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g)];
+ return cases.flatMap((c,i)=>{
+  if(c.status!=='failed')return [];
+  const criticalSpec=criticalFiles.find(f=>c.identity.startsWith(f+'::'))??null;
+  const element=(bodies[i]?.[2]??'').match(/<(?:failure|error)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:failure|error)>)/);
+  const error=element?element[1]+' '+(element[2]??''):'';
+  const category=/TimeoutError|timed out|Timeout \d+ms exceeded/i.test(error)?'timeout':
+    /Target page, context or browser has been closed|browser.*(?:closed|crashed)/i.test(error)?'browser_closed':
+    /AssertionError|expect\(/i.test(error)?'assertion':'other';
+  const escaped=criticalSpec?.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  const line=escaped?Number(error.match(new RegExp(escaped+':(\\d{1,6}):\\d{1,6}'))?.[1]):NaN;
+  return [{identitySha256:createHash('sha256').update(c.identity).digest('hex'),criticalSpec,category,
+    criticalSpecLine:Number.isInteger(line)&&line>0&&line<=100000?line:null}];
+ }).sort((a,b)=>a.identitySha256.localeCompare(b.identitySha256));
+}
 export function verifyExecution(expected,xml){
  const wanted=inventory(expected);
  if(typeof xml!=='string'||!/^\s*(?:<\?xml[^>]*\?>\s*)?<testsuites\b/.test(xml)||!/<\/testsuites>\s*$/.test(xml))fail('INVALID_JUNIT');
@@ -36,7 +56,7 @@ export function verifyExecution(expected,xml){
  for(const c of cases)counts[c.status]++;
  if((xml.match(/<testcase\b/g)??[]).length!==cases.length||attr('tests')!==cases.length||attr('failures')+attr('errors')!==counts.failed||attr('skipped')!==counts.skipped)fail('INVALID_JUNIT');
  if(seen.size!==cases.length||!exact(seen,wanted))fail('IDENTITY_MISMATCH');
- if(counts.failed) return {status:'fail',reason:'TEST_FAILURE',...counts};
+ if(counts.failed) return {status:'fail',reason:'TEST_FAILURE',...counts,failureDetails:safeFailureDetails(cases,xml)};
  if(!counts.passed)return {status:'fail',reason:'ZERO_EXECUTION',...counts};
  return {status:counts.skipped?'pass_with_skips':'pass',...counts};
 }
