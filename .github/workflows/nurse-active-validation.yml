@@ -1,0 +1,64 @@
+name: Nurse Active Isolation Validation (one shot)
+
+on:
+  push:
+    branches: [ci/nurse-active-validation-20261223]
+
+permissions:
+  contents: read
+concurrency:
+  group: nurse-active-validation-20261223
+  cancel-in-progress: false
+env:
+  SOURCE_HEAD_SHA: be0db5219d92b5a840b4a82e103f4f0544ad12e8
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE_HEAD_SHA }}
+      - name: Verify exact candidate and one-shot identity
+        run: |
+          set -euo pipefail
+          test "$GITHUB_RUN_ATTEMPT" -eq 1
+          test "$(git rev-parse HEAD)" = "$SOURCE_HEAD_SHA"
+          printf 'Verified candidate %s; workflow %s; run %s attempt %s\n' "$SOURCE_HEAD_SHA" "$GITHUB_WORKFLOW_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Verify strict nurse smoke results contract
+        run: node --test scripts/ci/__tests__/verify-nurse-smoke.spec.mjs
+      - name: Get Playwright version
+        id: playwright-version
+        run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        id: playwright-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}-
+            ${{ runner.os }}-playwright-
+      - name: Install Playwright (Chromium only)
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright system dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        timeout-minutes: 10
+        run: npx playwright install-deps chromium
+      - name: Verify isolated nurse browser network
+        run: bash scripts/ci/browser-step-isolated.sh setup
+      - name: Run nurse smokes
+        run: bash scripts/ci/browser-step-isolated.sh run scripts/ci/nurse-smoke-isolated.sh
+      - name: Clean up isolated nurse browser network
+        if: always()
+        run: bash scripts/ci/browser-step-isolated.sh cleanup
