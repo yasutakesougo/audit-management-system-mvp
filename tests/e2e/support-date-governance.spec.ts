@@ -204,62 +204,72 @@ test.describe('Support Date Governance — E2E Propagation', () => {
 
       // Seed localStorage with daily execution logs and weekly observations for Reverse-Bridge
       // Since confidence becomes 'medium' if recordCount >= 3, we seed 3 completed records.
+      // Dates are relative to UTC today so they stay inside the 90-day window when SupportStartDate is empty.
+      const utcDaysAgo = (days: number): string => {
+        const d = new Date();
+        d.setUTCDate(d.getUTCDate() - days);
+        return d.toISOString().slice(0, 10);
+      };
+      const dateMinus5 = utcDaysAgo(5);
+      const dateMinus4 = utcDaysAgo(4);
+      const dateMinus3 = utcDaysAgo(3);
+
       const dailyRecords = {
         version: 1,
         data: {
-          "2026-05-09::UX-001": {
-            date: "2026-05-09",
+          [`${dateMinus3}::UX-001`]: {
+            date: dateMinus3,
             userId: "UX-001",
             records: [
               {
-                id: "2026-05-09-UX-001-sched1",
-                date: "2026-05-09",
+                id: `${dateMinus3}-UX-001-sched1`,
+                date: dateMinus3,
                 userId: "UX-001",
                 scheduleItemId: "sched1",
                 status: "completed",
                 triggeredBipIds: [],
                 memo: "食事支援は穏やかに終了。",
                 recordedBy: "staff-1",
-                recordedAt: "2026-05-09T12:00:00Z"
+                recordedAt: `${dateMinus3}T12:00:00Z`
               }
             ],
-            updatedAt: "2026-05-09T12:00:00Z"
+            updatedAt: `${dateMinus3}T12:00:00Z`
           },
-          "2026-05-08::UX-001": {
-            date: "2026-05-08",
+          [`${dateMinus4}::UX-001`]: {
+            date: dateMinus4,
             userId: "UX-001",
             records: [
               {
-                id: "2026-05-08-UX-001-sched1",
-                date: "2026-05-08",
+                id: `${dateMinus4}-UX-001-sched1`,
+                date: dateMinus4,
                 userId: "UX-001",
                 scheduleItemId: "sched1",
                 status: "completed",
                 triggeredBipIds: [],
                 memo: "日中活動に意欲的に参加。",
                 recordedBy: "staff-1",
-                recordedAt: "2026-05-08T12:00:00Z"
+                recordedAt: `${dateMinus4}T12:00:00Z`
               }
             ],
-            updatedAt: "2026-05-08T12:00:00Z"
+            updatedAt: `${dateMinus4}T12:00:00Z`
           },
-          "2026-05-07::UX-001": {
-            date: "2026-05-07",
+          [`${dateMinus5}::UX-001`]: {
+            date: dateMinus5,
             userId: "UX-001",
             records: [
               {
-                id: "2026-05-07-UX-001-sched1",
-                date: "2026-05-07",
+                id: `${dateMinus5}-UX-001-sched1`,
+                date: dateMinus5,
                 userId: "UX-001",
                 scheduleItemId: "sched1",
                 status: "completed",
                 triggeredBipIds: [],
                 memo: "夜間の睡眠状態良好。",
                 recordedBy: "staff-1",
-                recordedAt: "2026-05-07T12:00:00Z"
+                recordedAt: `${dateMinus5}T12:00:00Z`
               }
             ],
-            updatedAt: "2026-05-07T12:00:00Z"
+            updatedAt: `${dateMinus5}T12:00:00Z`
           }
         }
       };
@@ -272,12 +282,12 @@ test.describe('Support Date Governance — E2E Propagation', () => {
           observerName: "佐藤中核",
           targetStaffId: "staff-1",
           targetStaffName: "田中支援員",
-          observationDate: "2026-05-08",
+          observationDate: dateMinus4,
           observationContent: "指示に対する応対が非常に穏やかであった。",
           adviceContent: "良好な関わりを継続する。",
           followUpActions: "なし",
           recordedBy: "staff-1",
-          recordedAt: "2026-05-08T12:00:00Z"
+          recordedAt: `${dateMinus4}T12:00:00Z`
         }
       ];
 

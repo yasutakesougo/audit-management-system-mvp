@@ -121,6 +121,62 @@ describe('buildReverseBridgeSuggestions (Pure Domain Logic)', () => {
     expect(result.evidenceSummary).toContain('あいうえお かきくけこ');
   });
 
+  it('期間開始日・終了日ちょうどの記録と観察は集計に含めること', () => {
+    const executionRecords: ReverseBridgeExecutionRecord[] = [
+      { date: '2026-05-01', status: 'completed', memo: '開始日境界' },
+      { date: '2026-05-15', status: 'completed', memo: '終了日境界' },
+      { date: '2026-05-08', status: 'completed', memo: '期間内' },
+    ];
+    const weeklyObservations: ReverseBridgeWeeklyObservation[] = [
+      { observationDate: '2026-05-01', observationContent: '開始日の観察' },
+      { observationDate: '2026-05-15', observationContent: '終了日の観察' },
+    ];
+
+    const result = buildReverseBridgeSuggestions(defaultInput(executionRecords, weeklyObservations));
+
+    expect(result.stats.recordCount).toBe(3);
+    expect(result.stats.observationCount).toBe(2);
+    expect(result.confidence).toBe('medium');
+  });
+
+  it('期間開始の前日と期間終了の翌日は集計から除外すること', () => {
+    const executionRecords: ReverseBridgeExecutionRecord[] = [
+      { date: '2026-04-30', status: 'completed', memo: '期間開始前日' },
+      { date: '2026-05-16', status: 'completed', memo: '期間終了翌日' },
+    ];
+    const weeklyObservations: ReverseBridgeWeeklyObservation[] = [
+      { observationDate: '2026-04-30', observationContent: '期間外の観察（前日）' },
+      { observationDate: '2026-05-16', observationContent: '期間外の観察（翌日）' },
+    ];
+
+    const result = buildReverseBridgeSuggestions(defaultInput(executionRecords, weeklyObservations));
+
+    expect(result.stats.recordCount).toBe(0);
+    expect(result.stats.observationCount).toBe(0);
+    expect(result.confidence).toBe('none');
+  });
+
+  it('日付のみの YYYY-MM-DD 比較では JST/UTC の時刻ずれで境界判定が変わらないこと', () => {
+    const executionRecords: ReverseBridgeExecutionRecord[] = [
+      { date: '2026-05-01', status: 'completed', memo: 'UTC日付文字列の開始境界' },
+      { date: '2026-05-15', status: 'completed', memo: 'UTC日付文字列の終了境界' },
+    ];
+    const weeklyObservations: ReverseBridgeWeeklyObservation[] = [
+      { observationDate: '2026-05-01', observationContent: 'JSTでも同じ日付文字列なら期間内' },
+    ];
+
+    const result = buildReverseBridgeSuggestions({
+      periodStart: '2026-05-01',
+      periodEnd: '2026-05-15',
+      executionRecords,
+      weeklyObservations,
+    });
+
+    expect(result.stats.recordCount).toBe(2);
+    expect(result.stats.observationCount).toBe(1);
+    expect(result.evidenceSummary).toContain('2026-05-01 〜 2026-05-15');
+  });
+
   it('同じ input なら必ず同じ output を返すこと（決定論的・純粋関数）', () => {
     const executionRecords: ReverseBridgeExecutionRecord[] = [
       { date: '2026-05-01', status: 'completed', memo: 'メモ1' },
