@@ -10,7 +10,7 @@ test.describe('call-logs usability', () => {
       test(`keyboard users can skip to main and reach call-log controls (${mode}/${state})`, async ({
         page,
       }) => {
-        await bootCallLogsPage(page, { mode, seedMode: state });
+        await bootCallLogsPage(page, { mode, seedMode: state, seedViaForm: state === 'populated' });
 
         const skipLink = page.getByTestId('skip-to-main-link');
 
@@ -50,7 +50,7 @@ test.describe('call-logs usability', () => {
         page,
       }) => {
         await page.setViewportSize({ width: 390, height: 844 });
-        await bootCallLogsPage(page, { mode, seedMode: state });
+        await bootCallLogsPage(page, { mode, seedMode: state, seedViaForm: state === 'populated' });
 
         const metrics = await page.evaluate(() => {
           const body = document.body;
