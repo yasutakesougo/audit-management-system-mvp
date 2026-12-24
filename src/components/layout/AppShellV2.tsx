@@ -44,6 +44,7 @@ export function AppShellV2({
   mainId = 'app-main-content',
   isKioskLayout = false,
 }: Props) {
+  const mainRef = React.useRef<HTMLElement>(null);
   const theme = useTheme();
   const isPhone = useMediaQuery(theme.breakpoints.down('sm'));
   const isLandscapeTablet = useLandscapeTablet();
@@ -79,6 +80,34 @@ export function AppShellV2({
         bgcolor: 'background.default',
       }}
     >
+      <Box
+        component="a"
+        href={`#${mainId}`}
+        data-testid="skip-to-main-link"
+        onClick={(event) => {
+          event.preventDefault();
+          mainRef.current?.focus();
+        }}
+        sx={{
+          position: 'fixed',
+          top: 8,
+          left: 8,
+          zIndex: theme.zIndex.tooltip,
+          transform: 'translateY(calc(-100% - 16px))',
+          bgcolor: 'background.paper',
+          color: 'text.primary',
+          px: 2,
+          py: 1,
+          '&:focus': {
+            transform: 'none',
+            outline: '3px solid currentColor',
+            outlineOffset: 2,
+          },
+        }}
+      >
+        メインコンテンツへ移動
+      </Box>
+
       {/* Header */}
       <Box
         sx={{
@@ -136,10 +165,12 @@ export function AppShellV2({
       {/* Main (only scroll here) */}
       <Box
         component="main"
+        ref={mainRef}
         id={mainId}
         tabIndex={-1}
         sx={{
           gridArea: 'main',
+          '&:focus-visible': { outline: '2px solid currentColor', outlineOffset: -2 },
           minHeight: 0,
           overflowY: 'auto',
           overflowX: 'hidden',
