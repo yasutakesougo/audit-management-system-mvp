@@ -215,13 +215,9 @@ test.describe('Transport assignment partial save', () => {
   });
 
   test('an unresolved save stays blocked across direction, date, and reload', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
-    const otherDay = today.endsWith('12') ? today.slice(0, 8) + '11' : today.slice(0, 8) + '12';
+    // 曜日ボタンは同じ週の平日だけを表示する。
+    const today = '2026-03-25';
+    const otherDay = '2026-03-24';
 
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
@@ -301,7 +297,7 @@ test.describe('Transport assignment partial save', () => {
       await route.fallback();
     });
 
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
     await page.getByTestId('transport-assignment-vehicle-card-1').getByRole('button', { name: '追加' }).click();
@@ -313,7 +309,9 @@ test.describe('Transport assignment partial save', () => {
     await page.getByRole('button', { name: '送り' }).click();
     await page.getByRole('button', { name: '迎え' }).click();
     await page.getByTestId(`transport-assignment-weekday-${otherDay}`).click();
+    await expect(page.getByTestId('transport-assignment-date')).toHaveValue(otherDay);
     await page.getByTestId(`transport-assignment-weekday-${today}`).click();
+    await expect(page.getByTestId('transport-assignment-date')).toHaveValue(today);
     const blocked = page.getByTestId('transport-assignment-save-blocked');
     await expect(blocked).toBeVisible();
     await expect(blocked).not.toContainText('0件');
@@ -322,6 +320,8 @@ test.describe('Transport assignment partial save', () => {
 
     await page.reload();
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
+    await expect(page.getByTestId('transport-assignment-date')).toHaveValue(today);
+    await expect(page).toHaveURL(url => url.searchParams.get('date') === today);
     await expect(page.getByTestId('transport-assignment-save-blocked')).toBeVisible();
     await expect(page.getByTestId('transport-assignment-save-button')).toBeDisabled();
     const stored = await page.evaluate(() => window.localStorage.getItem('iceberg.transportAssignment.unresolvedSave.v1'));
