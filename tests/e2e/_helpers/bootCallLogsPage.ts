@@ -49,7 +49,7 @@ const seedCallLogs: CallLog[] = [
 
 export async function bootCallLogsPage(
   page: Page,
-  options: { mode: 'light' | 'dark'; seedMode?: CallLogsSeedMode },
+  options: { mode: 'light' | 'dark'; seedMode?: CallLogsSeedMode; seedViaForm?: boolean },
 ): Promise<void> {
   const seedMode = options.seedMode ?? 'empty';
 
@@ -72,7 +72,7 @@ export async function bootCallLogsPage(
     },
     {
       mode: options.mode,
-      seed: seedMode,
+      seed: options.seedViaForm ? 'empty' : seedMode,
       storageKey: E2E_CALL_LOGS_STORAGE_KEY,
       seedData: seedCallLogs,
     },
@@ -87,6 +87,29 @@ export async function bootCallLogsPage(
   await expect(page.getByTestId('call-log-tabpanel')).toBeVisible();
 
   if (seedMode === 'populated') {
+    if (options.seedViaForm) {
+      // The memory provider lives in this document and does not read the legacy storage key.
+      for (const log of seedCallLogs) {
+        await page.getByTestId('call-log-new-btn').click();
+        await page.getByTestId('call-log-form-caller-name').fill(log.callerName);
+        await page.getByTestId('call-log-form-caller-org').fill(log.callerOrg ?? '');
+        await page.getByTestId('call-log-form-target-staff').fill(log.targetStaffName);
+        await page.getByTestId('call-log-form-subject').fill(log.subject);
+        await page.getByTestId('call-log-form-message').fill(log.message);
+        await page.getByTestId('call-log-form-urgency').locator(`input[value="${log.urgency}"]`).check();
+        if (log.needCallback) {
+          await page.getByRole('checkbox', { name: '折返し要' }).check();
+        }
+        await page.getByTestId('call-log-form-submit').click();
+        await expect(page.getByTestId('call-log-form')).toBeHidden();
+      }
+      // Drawer close restores focus to its trigger. Navigate to the real app root
+      // so the browser starts Tab traversal there without discarding the memory provider.
+      await page.goto(new URL('#root', page.url()).href);
+      for (const log of seedCallLogs) {
+        await expect(page.getByTestId('call-log-list')).toContainText(log.subject);
+      }
+    }
     await expect(page.getByTestId('call-log-list')).toBeVisible();
   }
 }
