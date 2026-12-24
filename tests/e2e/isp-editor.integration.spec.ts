@@ -30,7 +30,7 @@ test.describe('ISP Editor — integration', () => {
 
     // ページ見出しが表示されるまで待機
     await expect(
-      page.getByRole('heading', { name: /個別支援計画 前回比較・更新エディタ/ }),
+      page.getByRole('heading', { name: '個別支援計画 比較・更新エディタ', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     // タブリストが描画される
@@ -86,9 +86,9 @@ test.describe('ISP Editor — integration', () => {
     await page.goto('/isp-editor/U001');
 
     // エラーバナー（role=alert）が出る
-    const alert = page.locator('[role="alert"]');
+    const alert = page.getByRole('alert').filter({ hasText: 'データ取得に失敗しました' });
     await expect(alert).toBeVisible({ timeout: 10_000 });
-    await expect(alert).toContainText('データ取得に失敗しました');
+    await expect(alert).toContainText('データ取得に失敗しました。モックデータで表示しています。');
 
     // モックフォールバックでタブリストは表示される
     await expect(
@@ -104,7 +104,7 @@ test.describe('ISP Editor — integration', () => {
 
     // ページ表示待ち
     await expect(
-      page.getByRole('heading', { name: /個別支援計画 前回比較・更新エディタ/ }),
+      page.getByRole('heading', { name: '個別支援計画 比較・更新エディタ', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     // 保存ボタンが見える（userId ありの場合に savePlan が渡される）
@@ -125,12 +125,12 @@ test.describe('ISP Editor — integration', () => {
   // ─── 5. Progress bar updates on copy from previous ───
   test('progress bar updates when copying from previous', async ({ page }) => {
     await stubSpApi(page);
-    // smoke spec と同様に userId なしルートで — SP クライアント不在時のモックフォールバック
-    await page.goto('/isp-editor');
+    // userId なしでは利用者選択画面になるため、比較対象を指定する。
+    await page.goto('/isp-editor/U001');
 
     // ページ表示待ち
     await expect(
-      page.getByRole('heading', { name: /個別支援計画 前回比較・更新エディタ/ }),
+      page.getByRole('heading', { name: '個別支援計画 比較・更新エディタ', exact: true }),
     ).toBeVisible({ timeout: 10_000 });
 
     // サイドバーがデフォルトで開いている
