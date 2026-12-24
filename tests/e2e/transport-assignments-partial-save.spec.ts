@@ -547,7 +547,16 @@ test.describe('Transport assignment partial save', () => {
     });
     let merges = 0;
     let listsToFail = 0;
-    let failReads = false;
+    // The assignment repository widens the JST day by one day on either side.
+    const dayMs = 86_400_000;
+    const from = new Date(Date.parse(`${today}T00:00:00+09:00`) - dayMs).toISOString().replace('.000Z', 'Z');
+    const to = new Date(Date.parse(`${today}T23:59:59+09:00`) + dayMs).toISOString().replace('.000Z', 'Z');
+    const isDayRead = (url: string) => {
+      const filter = new URL(url).searchParams.get('$filter') ?? '';
+      return url.includes("getbytitle('Schedules')/items?") && filter.includes(from) && filter.includes(to);
+    };
+    let checking = false;
+    let failedChecks = 0;
     await page.route('**/_api/web/**', async (route) => {
       const request = route.request();
       const isScheduleWrite = request.url().includes("getbytitle('Schedules')/items(")
@@ -557,8 +566,9 @@ test.describe('Transport assignment partial save', () => {
         merges += 1;
         listsToFail = 3;
       }
-      if (isScheduleRead && (failReads || listsToFail > 0)) {
-        if (!failReads) listsToFail -= 1;
+      if (isScheduleRead && isDayRead(request.url()) && (checking || listsToFail > 0)) {
+        if (checking) failedChecks += 1;
+        else listsToFail -= 1;
         await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'synthetic reconcile failure' }) });
         return;
       }
@@ -572,15 +582,50 @@ test.describe('Transport assignment partial save', () => {
     await page.getByTestId('transport-assignment-save-button').click();
     await expect(page.getByTestId('transport-assignment-save-reconcile-failed')).toBeVisible();
     const mergesAfterFailure = merges;
+    const ledgerKey = 'iceberg.transportAssignment.unresolvedSave.v1';
+    const requestId = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? '[]')[0]?.requestId, ledgerKey);
+    expect(requestId).toBeTruthy();
     listsToFail = 0;
     await page.reload();
     await expect(page.getByTestId('transport-assignment-reconcile')).toBeVisible();
-    failReads = true;
+    // The initial day read uses the same URL as the explicit check.
+    await expect(page.getByTestId('transport-assignment-unassign-車両1-U002')).toBeVisible();
+    await expect(page.getByText(/同期済みドメイン情報:/)).toBeVisible();
+    await expect(page.getByTestId('transport-assignment-save-blocked')).toBeVisible();
+    await expect(page.getByTestId('transport-assignment-save-button')).toBeDisabled();
+
+    // The result can be identical to the pre-check ledger. Observe its next commit.
+    const commit = await page.evaluateHandle(key => {
+      const state = { written: false };
+      const setItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (name, value) {
+        setItem.call(this, name, value);
+        if (this === localStorage && name === key) {
+          Storage.prototype.setItem = setItem;
+          state.written = true;
+        }
+      };
+      return state;
+    }, ledgerKey);
+    const failedRead = page.waitForResponse(response =>
+      response.request().method() === 'GET' && isDayRead(response.url()) && response.status() === 500,
+    );
+    checking = true;
     await page.getByTestId('transport-assignment-reconcile').click();
+    await failedRead;
+    await expect.poll(() => commit.evaluate(state => state.written)).toBe(true);
+    checking = false;
+    expect(failedChecks).toBeGreaterThan(0);
+    await expect(page.getByTestId('transport-assignment-save-button')).toBeDisabled();
     await expect(page.getByTestId('transport-assignment-save-blocked')).toBeVisible();
     expect(merges).toBe(mergesAfterFailure);
-    const stored = await page.evaluate(() => window.localStorage.getItem('iceberg.transportAssignment.unresolvedSave.v1'));
+    const stored = await page.evaluate(key => localStorage.getItem(key), ledgerKey);
     expect(stored).toContain('U002');
+    expect(JSON.parse(stored ?? '[]')).toMatchObject([{
+      requestId,
+      reconciliation: 'incomplete',
+      targets: [{ dateKey: today, userId: 'U002', outcome: 'UNKNOWN', reason: 'reconcile_failed' }],
+    }]);
   });
 });
 
