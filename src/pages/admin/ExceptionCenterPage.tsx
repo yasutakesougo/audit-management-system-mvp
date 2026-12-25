@@ -209,7 +209,7 @@ export const ExceptionCenterPage: React.FC = () => {
               sx={{
                 display: 'grid',
                 gap: 3,
-                gridTemplateColumns: { xs: '1fr', lg: '1fr 2fr' },
+                gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: '1fr 2fr' },
               }}
             >
               {/* User Groups Breakdown */}
