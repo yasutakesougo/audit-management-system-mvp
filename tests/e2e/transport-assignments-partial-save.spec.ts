@@ -29,12 +29,7 @@ async function failSecondScheduleMerge(page: Page): Promise<{ count: () => numbe
 
 test.describe('Transport assignment partial save', () => {
   test('normal save stops after a mid-batch failure and keeps the draft', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const today = '2026-03-25';
 
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
@@ -112,7 +107,7 @@ test.describe('Transport assignment partial save', () => {
     });
     const merges = await failSecondScheduleMerge(page);
 
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
 
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
@@ -387,12 +382,7 @@ test.describe('Transport assignment partial save', () => {
   });
 
   test('a reload during save stays blocked after a before-image check and after the late merge lands', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const today = '2026-03-25';
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
       lists: [
@@ -467,7 +457,7 @@ test.describe('Transport assignment partial save', () => {
       }
       await route.fallback();
     });
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
     await page.getByTestId('transport-assignment-vehicle-card-1').getByRole('button', { name: '追加' }).click();
@@ -546,12 +536,7 @@ test.describe('Transport assignment partial save', () => {
   });
 
   test('a read-only check leaves an unreadable save blocked', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const today = '2026-03-25';
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
       lists: [
@@ -629,7 +614,7 @@ test.describe('Transport assignment partial save', () => {
       }
       await route.fallback();
     });
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
     await page.getByTestId('transport-assignment-vehicle-card-1').getByRole('button', { name: '追加' }).click();
