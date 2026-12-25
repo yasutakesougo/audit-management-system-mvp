@@ -136,11 +136,7 @@ export const ExceptionCenterPage: React.FC = () => {
     <Container maxWidth="xl" sx={{ py: 4 }}>
       <Stack spacing={4}>
         {/* Escalation Area */}
-        <EscalationAlertBanner 
-          activeEscalations={activeEscalations}
-          onDismiss={(_id: string) => {}} 
-          onActionClick={(_id: string) => {}}
-        />
+        <EscalationAlertBanner activeEscalations={activeEscalations} />
 
         {/* Header */}
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>

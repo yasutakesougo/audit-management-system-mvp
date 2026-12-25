@@ -6,14 +6,11 @@ import {
   Alert, 
   AlertTitle, 
   Box, 
-  Button, 
   Collapse, 
   Stack, 
   Typography, 
-  IconButton,
   Chip
 } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
 import WarningIcon from '@mui/icons-material/Warning';
 import type { EscalatedException } from '../hooks/useEscalationEvaluation';
 
@@ -26,12 +23,10 @@ const LEVEL_CONFIG = {
 
 type EscalationAlertBannerProps = {
   activeEscalations: EscalatedException[];
-  onDismiss: (id: string) => void;
-  onActionClick: (id: string) => void;
 };
 
 export const EscalationAlertBanner: React.FC<EscalationAlertBannerProps> = ({ 
-  activeEscalations, onDismiss, onActionClick 
+  activeEscalations
 }) => {
   if (activeEscalations.length === 0) return null;
 
@@ -51,26 +46,6 @@ export const EscalationAlertBanner: React.FC<EscalationAlertBannerProps> = ({
                 bgcolor: 'background.paper',
                 ...config.sx
               }}
-              action={
-                <Stack direction="row" spacing={1}>
-                  <Button 
-                    variant="contained" 
-                    color={config.severity} 
-                    size="small" 
-                    onClick={() => onActionClick(item.id)}
-                    sx={{ fontWeight: 700, textTransform: 'none' }}
-                  >
-                    即時対応
-                  </Button>
-                  <IconButton 
-                    size="small" 
-                    onClick={() => onDismiss(item.id)}
-                    aria-label="close"
-                  >
-                    <CloseIcon fontSize="inherit" />
-                  </IconButton>
-                </Stack>
-              }
               icon={<WarningIcon fontSize="large" />}
             >
               <AlertTitle sx={{ mb: 0.5, display: 'flex', alignItems: 'center', gap: 1 }}>

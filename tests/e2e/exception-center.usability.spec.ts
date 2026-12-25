@@ -60,7 +60,7 @@ async function bootExceptionCenter(page: Page, mode: (typeof modes)[number]): Pr
     initialPath: '/admin/exception-center',
   });
 
-  await expect(page.getByTestId('exception-center-page')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('heading', { name: /Exception Center$/ })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('exception-table')).toBeVisible();
 }
 
