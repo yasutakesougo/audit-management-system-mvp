@@ -556,7 +556,7 @@ export function useTransportAssignmentPage() {
   };
 
   const handleApplyWeekBulkDefault = () => {
-    if (isTransportAssignmentEditorBusy(saveStatus)) return;
+    if (isLoading || isTransportAssignmentEditorBusy(saveStatus)) return;
     clearSaveError();
 
     const result = orchestrateWeekBulkApply({
