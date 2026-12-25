@@ -29,12 +29,7 @@ async function failSecondScheduleMerge(page: Page): Promise<{ count: () => numbe
 
 test.describe('Transport assignment partial save', () => {
   test('normal save stops after a mid-batch failure and keeps the draft', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const today = '2026-03-25';
 
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
@@ -112,7 +107,7 @@ test.describe('Transport assignment partial save', () => {
     });
     const merges = await failSecondScheduleMerge(page);
 
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
 
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
@@ -197,21 +192,74 @@ test.describe('Transport assignment partial save', () => {
     });
     const merges = await failSecondScheduleMerge(page);
 
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
-    await expect(page.getByTestId('transport-assignment-date')).toHaveValue('2026-03-25');
-    await page.getByTestId('transport-assignment-apply-week-bulk-default').click();
-    await expect(page.getByTestId('transport-assignment-week-bulk-summary')).toBeVisible();
-    await page.getByTestId('transport-assignment-save-button').click();
+    const mergeStatuses: number[] = [];
+    page.on('response', (response) => {
+      if (response.url().includes('Schedules') && response.request().headers()['x-http-method'] === 'MERGE') {
+        mergeStatuses.push(response.status());
+      }
+    });
+
+    // Hold the initial schedule reads until the loading state has been exercised.
+    let releaseReads!: () => void;
+    const readsReady = new Promise<void>((resolve) => { releaseReads = resolve; });
+    let heldReads = 0;
+    await page.route('**/_api/web/**', async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET' && request.url().includes("getbytitle('Schedules')/items?")) {
+        heldReads += 1;
+        await readsReady;
+      }
+      await route.fallback();
+    });
+
+    const apply = page.getByTestId('transport-assignment-apply-week-bulk-default');
+    const summary = page.getByTestId('transport-assignment-week-bulk-summary');
+    const payload = page.getByTestId('transport-assignment-payload-count');
+    const save = page.getByTestId('transport-assignment-save-button');
+    try {
+      await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+      await expect(page.getByTestId('transport-assignment-date')).toHaveValue('2026-03-25');
+      await expect.poll(() => heldReads).toBeGreaterThan(0);
+      await expect(page.getByText('配車データを読み込み中...')).toBeVisible();
+      await expect(apply).toBeDisabled();
+      await expect(summary).toHaveCount(0);
+      await expect(payload).toHaveText('更新予定 0件');
+      await expect(save).toBeDisabled();
+      expect(merges.count()).toBe(0);
+    } finally {
+      releaseReads();
+    }
+
+    await expect(page.getByText(/同期済みドメイン情報:/)).toBeVisible();
+    await expect(apply).toBeEnabled();
+    await expect(summary).toHaveCount(0);
+    await expect(payload).toHaveText('更新予定 0件');
+    await expect(save).toBeDisabled();
+    expect(merges.count()).toBe(0);
+
+    await apply.click();
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText('月 1件');
+    await expect(summary).toContainText('水 1件');
+    await expect(payload).toHaveText('更新予定 2件');
+    await expect(save).toBeEnabled();
+    expect(merges.count()).toBe(0);
+    await save.click();
 
     const partial = page.getByTestId('transport-assignment-save-partial');
     await expect(partial).toBeVisible();
     await expect(partial).toContainText(PARTIAL_COPY);
     await expect(page.getByTestId('transport-assignment-save-success')).toHaveCount(0);
-    await expect(page.getByTestId('transport-assignment-week-bulk-summary')).toBeVisible();
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText('月 1件');
+    await expect(summary).toContainText('水 1件');
+    await expect(payload).toHaveText('更新予定 2件');
+    await expect(save).toBeDisabled();
     const mergesAfterFailure = merges.count();
     await page.waitForTimeout(400);
     expect(merges.count()).toBe(mergesAfterFailure);
-    expect(merges.count()).toBeGreaterThanOrEqual(2);
+    expect(merges.count()).toBe(2);
+    expect(mergeStatuses).toEqual([200, 500]);
   });
 
   test('an unresolved save stays blocked across direction, date, and reload', async ({ page }) => {
@@ -334,12 +382,7 @@ test.describe('Transport assignment partial save', () => {
   });
 
   test('a reload during save stays blocked after a before-image check and after the late merge lands', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const today = '2026-03-25';
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
       lists: [
@@ -414,7 +457,7 @@ test.describe('Transport assignment partial save', () => {
       }
       await route.fallback();
     });
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
     await page.getByTestId('transport-assignment-vehicle-card-1').getByRole('button', { name: '追加' }).click();
@@ -493,12 +536,7 @@ test.describe('Transport assignment partial save', () => {
   });
 
   test('a read-only check leaves an unreadable save blocked', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    const today = '2026-03-25';
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
       lists: [
@@ -576,7 +614,7 @@ test.describe('Transport assignment partial save', () => {
       }
       await route.fallback();
     });
-    await bootstrapDashboard(page, { skipLogin: true, initialPath: '/transport/assignments' });
+    await bootstrapDashboard(page, { skipLogin: true, initialPath: `/transport/assignments?date=${today}` });
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
     await selectMuiOptionByLabel(page, page.getByTestId('transport-assignment-add-user-select-1'), /鈴木\s*美子/);
     await page.getByTestId('transport-assignment-vehicle-card-1').getByRole('button', { name: '追加' }).click();

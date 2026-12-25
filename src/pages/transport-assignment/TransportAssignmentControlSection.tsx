@@ -21,6 +21,7 @@ type TransportAssignmentControlSectionProps = {
   weekDateOptions: WeekDateOption[];
   hasWeekdayDefaultSuggestion: boolean;
   saveStatus: TransportAssignmentSaveStatus;
+  isLoading: boolean;
   dirty: boolean;
   lastSavedAt: string | null;
   effectivePayloadCount: number;
@@ -42,6 +43,7 @@ export function TransportAssignmentControlSection({
   weekDateOptions,
   hasWeekdayDefaultSuggestion,
   saveStatus,
+  isLoading,
   dirty,
   lastSavedAt,
   effectivePayloadCount,
@@ -140,7 +142,7 @@ export function TransportAssignmentControlSection({
           variant="outlined"
           onClick={onApplyWeekBulkDefault}
           data-testid="transport-assignment-apply-week-bulk-default"
-          disabled={isTransportAssignmentEditorBusy(saveStatus)}
+          disabled={isLoading || isTransportAssignmentEditorBusy(saveStatus)}
         >
           今週に一括適用
         </Button>

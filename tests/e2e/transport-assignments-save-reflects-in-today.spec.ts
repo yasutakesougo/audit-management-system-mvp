@@ -8,12 +8,9 @@ const TARGET_USER_NAME = '鈴木 美子';
 
 test.describe('Transport assignments save reflects in today', () => {
   test('assign/save and unassign/save are reflected in today transport vehicle board', async ({ page }) => {
-    const today = new Intl.DateTimeFormat('sv-SE', {
-      timeZone: 'Asia/Tokyo',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    }).format(new Date());
+    // Keep /today and the weekday-only assignment editor on the same JST date.
+    const today = '2026-03-25';
+    await page.clock.setFixedTime(new Date(`${today}T10:00:00+09:00`));
 
     await setupSharePointStubs(page, {
       currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },

@@ -100,6 +100,7 @@ export default function TransportAssignmentPage() {
       <TransportConcurrencyInsightBanner />
 
       <TransportAssignmentControlSection
+        isLoading={isLoading}
         targetDate={targetDate}
         direction={direction}
         weekRangeLabel={weekRangeLabel}

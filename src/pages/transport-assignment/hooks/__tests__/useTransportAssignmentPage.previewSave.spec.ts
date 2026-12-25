@@ -3,6 +3,7 @@ import { renderHook, act } from '@testing-library/react';
 import { isTransportAssignmentEditorBusy } from '@/features/schedules';
 
 const repositoryBox = vi.hoisted(() => ({
+  schedulesLoading: false,
   previewTransportSave: vi.fn(),
   saveBulk: vi.fn(),
 }));
@@ -46,7 +47,7 @@ const MOCK_STAFF = [
 vi.mock('@/features/schedules/hooks/legacy/useSchedules', () => ({
   useSchedules: () => ({
     items: MOCK_SCHEDULES,
-    loading: false,
+    loading: repositoryBox.schedulesLoading,
     update: vi.fn(),
     refetch: vi.fn(),
   }),
@@ -96,8 +97,28 @@ function driverId(result: { current: ReturnType<typeof useTransportAssignmentPag
 describe('useTransportAssignmentPage save preview', () => {
   beforeEach(() => {
     localStorage.clear();
+    repositoryBox.schedulesLoading = false;
     repositoryBox.saveBulk = vi.fn().mockResolvedValue(undefined);
     repositoryBox.previewTransportSave = vi.fn();
+  });
+
+  it('ignores a direct week bulk apply during loading and does not replay it', () => {
+    repositoryBox.schedulesLoading = true;
+    const { result, rerender } = renderHook(() => useTransportAssignmentPage());
+    const initialDraft = result.current.currentDraft;
+    expect(result.current.isLoading).toBe(true);
+
+    act(() => result.current.onApplyWeekBulkDefault());
+    expect(result.current.weekBulkApplyState).toBeNull();
+    expect(result.current.currentDraft).toBe(initialDraft);
+    expect(result.current.dirty).toBe(false);
+
+    repositoryBox.schedulesLoading = false;
+    rerender();
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.weekBulkApplyState).toBeNull();
+    expect(result.current.dirty).toBe(false);
+    expect(repositoryBox.saveBulk).not.toHaveBeenCalled();
   });
 
   it('keeps a driver edit made while the save preview is still running', async () => {
