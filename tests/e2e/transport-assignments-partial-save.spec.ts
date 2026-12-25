@@ -310,6 +310,7 @@ test.describe('Transport assignment partial save', () => {
     await page.getByRole('button', { name: '迎え' }).click();
     await page.getByTestId(`transport-assignment-weekday-${otherDay}`).click();
     await expect(page.getByTestId('transport-assignment-date')).toHaveValue(otherDay);
+    await expect(page).toHaveURL(url => url.searchParams.get('date') === otherDay);
     await page.getByTestId(`transport-assignment-weekday-${today}`).click();
     await expect(page.getByTestId('transport-assignment-date')).toHaveValue(today);
     const blocked = page.getByTestId('transport-assignment-save-blocked');
@@ -318,6 +319,7 @@ test.describe('Transport assignment partial save', () => {
     await expect(page.getByTestId('transport-assignment-save-button')).toBeDisabled();
     expect(scheduleMerges).toBe(mergesAfterFailure);
 
+    await expect(page).toHaveURL(url => url.searchParams.get('date') === today);
     await page.reload();
     await expect(page.getByTestId('transport-assignment-page')).toBeVisible();
     await expect(page.getByTestId('transport-assignment-date')).toHaveValue(today);
