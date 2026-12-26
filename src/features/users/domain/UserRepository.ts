@@ -7,7 +7,14 @@ export type UserFilters = {
   isActive?: boolean;
 };
 
+export type UserIdentityIssue = {
+  name: string;
+  reason: 'missing' | 'invalid';
+};
+
 export type UserRepositoryListParams = {
+  /** Display only. Rejected rows never enter the selectable user list. */
+  onInvalidIdentities?: (issues: UserIdentityIssue[]) => void;
   filters?: UserFilters;
   top?: number;
   selectMode?: UserSelectMode;
