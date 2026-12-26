@@ -218,7 +218,7 @@ jobs:
           script="$(mktemp)"
           trap 'rm -f "$script"' EXIT
           cat > "$script" <<'ISOLATED_STEP'
-          npm run build -- --config vite.ci-loopback.config.ts
+          CI_PREFETCH_FIXTURE=${{ matrix.lane == 'general' && '1' || '0' }} npm run build -- --config vite.ci-loopback.config.ts
           node scripts/ci/browser-runtime-ci.mjs dist dist
           ISOLATED_STEP
           bash scripts/ci/browser-step-isolated.sh run "$script"

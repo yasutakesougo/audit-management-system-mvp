@@ -122,8 +122,11 @@ test('offline signal records no successful prefetch for the same configured link
   await setPrefetchOnline(page, false);
   const probeRequests: Array<{ online: boolean }> = [];
   let online = false;
-  const isProbe = (url: string) =>
-    new URL(url).pathname === '/tests/e2e/fixtures/prefetch-network-probe.ts';
+  const isProbe = (url: string) => {
+    const { pathname } = new URL(url);
+    return pathname === '/tests/e2e/fixtures/prefetch-network-probe.ts'
+      || /^\/assets\/prefetch-network-probe-[\w-]+\.js$/.test(pathname);
+  };
   page.on('request', (request) => {
     if (isProbe(request.url())) probeRequests.push({ online });
   });
@@ -143,5 +146,7 @@ test('offline signal records no successful prefetch for the same configured link
   const response = page.waitForResponse((r) => isProbe(r.url()));
   const [result] = await Promise.all([response, expectDashboardIntent(page, 'kbd')]);
   expect(result.ok()).toBe(true);
+  expect(new URL(result.url()).origin).toBe(new URL(page.url()).origin);
+  expect(await result.text()).toContain('prefetch-keyboard-online-probe');
   expect(probeRequests).toEqual([{ online: true }]);
 });
