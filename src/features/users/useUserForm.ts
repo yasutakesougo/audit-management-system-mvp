@@ -71,32 +71,32 @@ export function useUserForm(
   // 初期値の導出
   // --------------------------------
   const deriveInitialValues = useCallback(
-    (): FormValues => ({
-      FullName: user?.FullName ?? '',
-      Furigana: user?.Furigana ?? '',
-      FullNameKana: user?.FullNameKana ?? '',
-      ContractDate: user?.ContractDate ?? '',
-      ServiceStartDate: user?.ServiceStartDate ?? '',
-      ServiceEndDate: user?.ServiceEndDate ?? '',
-      IsHighIntensitySupportTarget: user?.IsHighIntensitySupportTarget ?? false,
+    (source = user): FormValues => ({
+      FullName: source?.FullName ?? '',
+      Furigana: source?.Furigana ?? '',
+      FullNameKana: source?.FullNameKana ?? '',
+      ContractDate: source?.ContractDate ?? '',
+      ServiceStartDate: source?.ServiceStartDate ?? '',
+      ServiceEndDate: source?.ServiceEndDate ?? '',
+      IsHighIntensitySupportTarget: source?.IsHighIntensitySupportTarget ?? false,
       IsSupportProcedureTarget:
-        user?.IsSupportProcedureTarget ?? user?.IsHighIntensitySupportTarget ?? false,
-      IsActive: user?.IsActive ?? true,
-      TransportCourse: parseTransportCourse(user?.TransportCourse) ?? '',
-      TransportSchedule: parseTransportSchedule(user?.TransportSchedule),
-      RecipientCertNumber: user?.RecipientCertNumber ?? '',
-      RecipientCertExpiry: user?.RecipientCertExpiry ?? '',
+        source?.IsSupportProcedureTarget ?? source?.IsHighIntensitySupportTarget ?? false,
+      IsActive: source?.IsActive ?? true,
+      TransportCourse: parseTransportCourse(source?.TransportCourse) ?? '',
+      TransportSchedule: parseTransportSchedule(source?.TransportSchedule),
+      RecipientCertNumber: source?.RecipientCertNumber ?? '',
+      RecipientCertExpiry: source?.RecipientCertExpiry ?? '',
       UsageStatus:
-        user?.UsageStatus ?? (user?.IsActive === false ? '契約終了' : '利用中'),
-      GrantMunicipality: user?.GrantMunicipality ?? '',
-      GrantPeriodStart: user?.GrantPeriodStart ?? '',
-      GrantPeriodEnd: user?.GrantPeriodEnd ?? '',
-      DisabilitySupportLevel: user?.DisabilitySupportLevel ?? '',
-      GrantedDaysPerMonth: user?.GrantedDaysPerMonth ?? '',
-      UserCopayLimit: user?.UserCopayLimit ?? '',
-      TransportAdditionType: user?.TransportAdditionType ?? '',
-      MealAddition: user?.MealAddition ?? '',
-      CopayPaymentMethod: user?.CopayPaymentMethod ?? '',
+        source?.UsageStatus ?? (source?.IsActive === false ? '契約終了' : '利用中'),
+      GrantMunicipality: source?.GrantMunicipality ?? '',
+      GrantPeriodStart: source?.GrantPeriodStart ?? '',
+      GrantPeriodEnd: source?.GrantPeriodEnd ?? '',
+      DisabilitySupportLevel: source?.DisabilitySupportLevel ?? '',
+      GrantedDaysPerMonth: source?.GrantedDaysPerMonth ?? '',
+      UserCopayLimit: source?.UserCopayLimit ?? '',
+      TransportAdditionType: source?.TransportAdditionType ?? '',
+      MealAddition: source?.MealAddition ?? '',
+      CopayPaymentMethod: source?.CopayPaymentMethod ?? '',
     }),
     [user],
   );
@@ -313,8 +313,8 @@ export function useUserForm(
     setFieldValue: <K extends keyof IUserMasterCreateDto>(field: K, value: IUserMasterCreateDto[K]) => setField(field as keyof FormValues, value as unknown as FormValues[keyof FormValues]),
     setSaving: setIsSaving,
     setError: (err: string | null) => setMessage(err ? { type: 'error', text: err } : null),
-    reset: (_updatedUser: IUserMaster) => {
-      const next = deriveInitialValues();
+    reset: (updatedUser: IUserMaster) => {
+      const next = deriveInitialValues(updatedUser);
       setValues(next);
       initialJson.current = JSON.stringify(next);
     }
@@ -324,10 +324,6 @@ export function useUserForm(
     pageState: orchestratorPageState,
     repository,
     showSnack: (severity, msg) => setMessage({ type: severity === 'error' ? 'error' : 'success', text: msg }),
-    onSuccess: (_userId) => {
-      // Refresh the store after successful mutation to keep UI consistent
-      refreshStore();
-    }
   });
 
   // --------------------------------
@@ -375,7 +371,17 @@ export function useUserForm(
         }
         
         // --- ORCHESTRATOR DELEGATION ---
-        await orchestrator.handleUpdateProfile(user.Id);
+        const updated = await orchestrator.handleUpdateProfile(user.Id);
+        if (!updated) return;
+
+        // The panel refreshes its own list on success. Do not repeat the write on UI errors.
+        for (const notify of [onSuccess, onDone]) {
+          try {
+            await notify?.(updated);
+          } catch {
+            setMessage({ type: 'success', text: '保存済みです。画面を再読み込みしてください。' });
+          }
+        }
       }
     },
     [focusFirstInvalid, mode, onDone, onSuccess, user, validate, values, repository, orchestrator, refreshStore],

@@ -47,7 +47,8 @@ test.describe('users basic info edit flow', () => {
       .locator('dt', { hasText: 'ふりがな' })
       .first()
       .locator('xpath=following-sibling::*[1]');
-    await expect(furiganaValue).toHaveText('未登録');
+    const initialKana = 'たなか たろう';
+    await expect(furiganaValue).toHaveText(initialKana);
 
     const editButton = targetRow.locator('[aria-label="編集"]');
     await scrollAndClick(editButton, page, { testInfo, label: 'users-edit-btn' });
@@ -56,7 +57,9 @@ test.describe('users basic info edit flow', () => {
     await expect(editForm).toBeVisible();
 
     const updatedKana = 'たなか たろう（編集済み）';
-    await editForm.getByLabel('ふりがな').fill(updatedKana);
+    const kanaInput = editForm.getByLabel('ふりがな');
+    await expect(kanaInput).toHaveValue(initialKana);
+    await kanaInput.fill(updatedKana);
 
     await editForm.getByRole('button', { name: '保存' }).click();
     await editForm.waitFor({ state: 'detached' });
