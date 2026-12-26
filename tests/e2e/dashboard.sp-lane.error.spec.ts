@@ -8,9 +8,12 @@ test.describe('Dashboard - SP Lane Error Classification', () => {
       Object.defineProperty(navigator, 'onLine', { get: () => false });
     });
 
-    // 2. Setup standard environment
+    // Keep the stub repository enabled so offline detection runs before the list request.
     await bootAgenda(page, {
       envOverrides: {
+        VITE_SKIP_SHAREPOINT: '0',
+        VITE_FORCE_SHAREPOINT: '1',
+        VITE_DEMO_MODE: '0',
         VITE_FEATURE_SCHEDULES: '1',
         VITE_FEATURE_SCHEDULES_SP: '1',
       },
@@ -26,6 +29,7 @@ test.describe('Dashboard - SP Lane Error Classification', () => {
 
     // 4. Verify 'error' state and 'network' classification
     await expect(lane).toBeVisible();
+    await expect(lane).toHaveAttribute('data-source', 'sp');
     await expect(lane).toHaveAttribute('data-state', 'error', { timeout: 15000 });
     await expect(lane).toHaveAttribute('data-error-kind', 'network');
   });
