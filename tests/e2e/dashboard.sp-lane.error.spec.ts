@@ -16,9 +16,6 @@ test.describe('Dashboard - SP Lane Error Classification', () => {
         VITE_DEMO_MODE: '0',
         VITE_FEATURE_SCHEDULES: '1',
         VITE_FEATURE_SCHEDULES_SP: '1',
-        VITE_DEMO_MODE: '0',
-        VITE_SKIP_SHAREPOINT: '0',
-        VITE_FORCE_SHAREPOINT: '1',
       },
       storageOverrides: { 'feature:schedulesP': '1', 'feature:schedulesSp': '1' },
     });
