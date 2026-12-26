@@ -1,17 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { selectMuiOptionByLabel } from './utils/muiSelect';
-import { setupSharePointStubs } from './_helpers/setupSharePointStubs';
+import { resetScheduleStore, setupSharePointStubs } from './_helpers/setupSharePointStubs';
 import { bootstrapDashboard } from './utils/bootstrapApp';
-import { toLocalDateISO } from '../../src/utils/getNow';
-import { normalizeToWeekdayDate } from '../../src/pages/transport-assignment/TransportAssignmentPage.logic';
-
 const TARGET_USER_ID = 'U1001';
 const TARGET_USER_NAME = '利用者A';
 
 test.describe('Transport assignments repository flow', () => {
-  const today = toLocalDateISO();
-  const targetDateKey = normalizeToWeekdayDate(today);
-
+  const targetDateKey = '2026-03-25';
   test.setTimeout(120000);
 
   const commonFields = {
@@ -77,38 +72,25 @@ test.describe('Transport assignments repository flow', () => {
     ],
   };
 
-  const setupBaseStubs = async (page: any, overrides: any[] = []) => {
+  const schedules = [101, 102].map((Id, i) => ({
+    Id, Title: '迎え送迎（E2E）', ServiceType: 'transport', Category: 'User',
+    EventDate: `${targetDateKey}T08:30:00+09:00`, EndDate: `${targetDateKey}T09:00:00+09:00`,
+    Start: `${targetDateKey}T08:30:00+09:00`, End: `${targetDateKey}T09:00:00+09:00`,
+    TargetUserId: i === 0 ? TARGET_USER_ID : 'U1002', VehicleId: `車両${i + 1}`,
+    AssignedStaffId: null, '@odata.etag': 'W/"1"', Status: 'Planned',
+  }));
+
+  test('detects and handles concurrency conflicts via repository ETags', async ({ page }) => {
+    await page.route('**/*', route => {
+      const { hostname } = new URL(route.request().url());
+      return ['127.0.0.1', 'localhost'].includes(hostname) ? route.fallback() : route.abort();
+    });
     await setupSharePointStubs(page, {
       lists: [
         {
           name: 'Schedules',
           fields: commonFields.Schedules,
-          items: [
-            { 
-              Id: 101, 
-              Title: 'UserU1001 Transport',
-              ServiceType: 'transport',
-              Category: 'transport',
-              EventDate: `${targetDateKey}T08:30:00+09:00`,
-              EndDate: `${targetDateKey}T09:00:00+09:00`,
-              TargetUserId: TARGET_USER_ID,
-              Vehicle: 'ブルー',
-              '@odata.etag': 'W/"1"',
-              Status: '予定'
-            },
-            { 
-              Id: 102, 
-              Title: 'UserU1002 Transport',
-              ServiceType: 'transport',
-              Category: 'transport',
-              EventDate: `${targetDateKey}T08:45:00+09:00`,
-              EndDate: `${targetDateKey}T09:15:00+09:00`,
-              TargetUserId: 'U1002',
-              Vehicle: 'シルバー',
-              '@odata.etag': 'W/"1"',
-              Status: '予定'
-            }
-          ]
+          items: schedules,
         },
         { 
           name: 'Users_Master', 
@@ -144,75 +126,74 @@ test.describe('Transport assignments repository flow', () => {
         { name: 'UserBenefit_Profile', fields: commonFields.UserBenefit_Profile, items: [] },
         { name: 'UserBenefit_Profile_Ext', fields: commonFields.UserBenefit_Profile_Ext, items: [] },
         { name: 'SupportPlanningSheet_Master', fields: commonFields.SupportPlanningSheet_Master, items: [] },
-
-        ...overrides
-      ]
+      ],
     });
-  };
+    // The shared contextinfo handler continues non-POST requests to the network.
+    await page.route('**/_api/contextinfo', route =>
+      route.request().method() === 'POST' ? route.fallback() : route.abort());
+    await page.addInitScript(() => {
+      const w = window as typeof window & { __ENV__?: Record<string, string> };
+      w.__ENV__ = {
+        ...w.__ENV__, VITE_FORCE_SHAREPOINT: '1', VITE_DATA_PROVIDER: 'sharepoint',
+        VITE_SKIP_SHAREPOINT: '0', VITE_DEMO_MODE: '0', VITE_FEATURE_USERS_SP: '1',
+      };
+      localStorage.setItem('skipLogin', '1');
+      localStorage.setItem('demo', '0');
+    });
 
-  test('detects and handles concurrency conflicts via repository ETags', async ({ page }) => {
-    await setupBaseStubs(page);
-    await bootstrapDashboard(page, { initialPath: '/transport/assignments' });
-    
-    // Wait for hydration
-    await expect(page.getByTestId('transport-assignment-vehicle-card-1')).toBeVisible({ timeout: 60000 });
-
-    // 1. Initial setup: Assign a driver
-    await page.getByTestId('transport-assignment-driver-select-1').click();
-    await page.getByRole('option', { name: /佐藤/ }).click();
-
-    // 2. Inject conflict
-    await page.route(/.*Schedules.*items.*/, async (route) => {
-      if (route.request().method() === 'GET' && !route.request().url().includes('items(')) {
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            value: [{
-              Id: 101,
-              Title: 'UserU1001 Transport',
-              EventDate: `${targetDateKey}T08:30:00+09:00`,
-              EndDate: `${targetDateKey}T09:00:00+09:00`,
-              ServiceType: 'transport',
-              Category: 'transport',
-              TargetUserId: TARGET_USER_ID,
-              Vehicle: 'ブルー',
-              '@odata.etag': 'W/"updated-by-other"',
-              Status: '予定'
-            },
-            { 
-              Id: 102, 
-              Title: 'UserU1002 Transport',
-              EventDate: `${targetDateKey}T08:45:00+09:00`,
-              EndDate: `${targetDateKey}T09:15:00+09:00`,
-              ServiceType: 'transport',
-              Category: 'transport',
-              TargetUserId: 'U1002',
-              Vehicle: 'シルバー',
-              '@odata.etag': 'W/"1"',
-              Status: '予定'
-            }]
-          })
-        });
-      } else {
-        await route.continue();
+    const writes: string[] = [];
+    page.on('request', request => {
+      if (/_api.*items/i.test(request.url()) && !['GET', 'OPTIONS'].includes(request.method())) {
+        writes.push(request.method());
       }
     });
-
-    // 3. Trigger refetch
-    const refetchButton = page.getByRole('button', { name: '最新の情報を取得' });
-    const responsePromise = page.waitForResponse(resp => resp.url().includes('Schedules') && resp.request().method() === 'GET');
-    await refetchButton.click();
-    await responsePromise;
-    
-    // 4. Verify conflict alert
-    // Use loose text check to avoid selector issues
-    await expect(page.locator('main')).toContainText('外部でデータが更新されました', { timeout: 30000 });
-    await expect(page.locator('main')).toContainText('ブルー', { timeout: 30000 });
-
-    // 5. Verify Save button is disabled
+    const readVersions = async () => {
+      // Match the assignment day (+/- one day), not the page's long lookback query.
+      const response = await page.waitForResponse(r => {
+        const url = new URL(r.url());
+        return /Schedules.*items$/i.test(url.pathname) && r.request().method() === 'GET'
+          && !!url.searchParams.get('$filter')?.includes('2026-03-23T15:00:00Z');
+      });
+      expect(response.ok()).toBe(true);
+      const { value } = await response.json();
+      return value.map((row: Record<string, unknown>) => [row.Id, row['@odata.etag']]).sort();
+    };
+    const initial = readVersions();
+    await bootstrapDashboard(page, { initialPath: `/transport/assignments?date=${targetDateKey}` });
+    await expect(page.getByTestId('transport-assignment-vehicle-card-1')).toBeVisible({ timeout: 60000 });
+    await expect(page.getByText(/同期済みドメイン情報:/)).toBeVisible();
+    expect(await initial).toEqual([[101, 'W/"1"'], [102, 'W/"1"']]);
+    await page.getByTestId('transport-assignment-driver-select-1').click();
+    await page.getByRole('option', { name: /佐藤/ }).click();
     const saveButton = page.getByTestId('transport-assignment-save-button');
+    const alert = page.getByTestId('concurrency-conflict-alert');
+    await expect(saveButton).toBeEnabled();
+    await expect(alert).toHaveCount(0);
+
+    const refresh = page.getByRole('button', { name: '最新の情報を取得' });
+    const unchanged = readVersions();
+    await refresh.click();
+    expect(await unchanged).toEqual([[101, 'W/"1"'], [102, 'W/"1"']]);
+    await expect(page.getByText(/同期済みドメイン情報:/)).toBeVisible();
+    await expect(alert).toHaveCount(0);
+    await expect(saveButton).toBeEnabled();
+
+    // Only the external version of the blue vehicle's schedule changes.
+    resetScheduleStore([{ ...schedules[0], '@odata.etag': 'W/"updated-by-other"' }, schedules[1]]);
+    const refreshed = readVersions();
+    await refresh.click();
+    expect(await refreshed).toEqual([[101, 'W/"updated-by-other"'], [102, 'W/"1"']]);
+    await expect(alert).toContainText('外部でデータが更新されました', { timeout: 30000 });
+    await expect(alert).toContainText('ブルー', { timeout: 30000 });
+    await expect(alert).not.toContainText('シルバー');
     await expect(saveButton).toBeDisabled();
+    await saveButton.scrollIntoViewIfNeeded();
+    const box = await saveButton.boundingBox();
+    if (!box) throw new Error('Save button is not visible');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(alert).toBeVisible();
+    await expect(saveButton).toBeDisabled();
+    expect(writes).toEqual([]);
   });
 
   test('blocks save when coordination errors are present', async ({ page }) => {
