@@ -28,6 +28,7 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Divider from '@mui/material/Divider';
 import Paper from '@mui/material/Paper';
+import Snackbar from '@mui/material/Snackbar';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
@@ -86,6 +87,8 @@ const UsersPanel = () => {
       setActiveTab('list');
     }
   }, [activeTab, canEdit, setActiveTab]);
+
+  const [editSaved, setEditSaved] = useState(false);
 
   // PIN 入力ダイアログ
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
@@ -205,7 +208,10 @@ const UsersPanel = () => {
                 errorMessage={errorMessage}
                 onRefresh={handleRefresh}
                 onDelete={canEdit ? requestDelete : undefined}
-                onEdit={canEdit ? handleEditClick : undefined}
+                onEdit={canEdit ? (user) => {
+                  setEditSaved(false);
+                  handleEditClick(user);
+                } : undefined}
                 onSelectDetail={handleDetailSelect}
                 onCloseDetail={handleDetailClose}
                 onExportPDF={handleExportAchievementPDF}
@@ -287,11 +293,21 @@ const UsersPanel = () => {
           <UserForm
             user={selectedUser || undefined}
             mode="update"
-            onSuccess={handleEditFormSuccess}
+            onSuccess={(updated) => {
+              handleEditFormSuccess(updated);
+              setEditSaved(true);
+            }}
             onClose={handleCloseForm}
           />
         </DialogContent>
       </Dialog>
+
+      {/* Keep the confirmation visible after the edit dialog unmounts. */}
+      <Snackbar open={editSaved} autoHideDuration={3000} onClose={() => setEditSaved(false)}>
+        <Alert severity="success" onClose={() => setEditSaved(false)}>
+          ユーザー情報を更新しました
+        </Alert>
+      </Snackbar>
 
       {/* 管理者 PIN 入力ダイアログ */}
       <Dialog
