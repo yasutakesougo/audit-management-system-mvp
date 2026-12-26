@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { selectMuiOptionByLabel } from './utils/muiSelect';
 import { setupSharePointStubs } from './_helpers/setupSharePointStubs';
 import { bootstrapDashboard } from './utils/bootstrapApp';
 import { toLocalDateISO } from '../../src/utils/getNow';
@@ -215,16 +216,104 @@ test.describe('Transport assignments repository flow', () => {
   });
 
   test('blocks save when coordination errors are present', async ({ page }) => {
-    await setupBaseStubs(page);
-    await bootstrapDashboard(page, { initialPath: '/transport/assignments' });
+    // Only this page needs the stub's item ETags for the positive save control.
+    const date = '2026-03-25';
+    const drivers = ['佐藤', '鈴木'];
+    const users = ['利用者A', '利用者B'];
+    // Register first so unmatched requests cannot leave loopback after stub fallback.
+    await page.route('**/*', route => {
+      const { hostname } = new URL(route.request().url());
+      return ['127.0.0.1', 'localhost'].includes(hostname) ? route.fallback() : route.abort();
+    });
+    await setupSharePointStubs(page, {
+      currentUser: { status: 200, body: { Id: 401, Title: 'Transport Operator' } },
+      lists: [
+        { name: 'Staff_Master', items: drivers.map((FullName, i) => ({
+          Id: i + 1, StaffId: `S00${i + 1}`, FullName, IsActive: true,
+        })) },
+        { name: 'Users_Master', items: users.map((FullName, i) => ({
+          Id: i + 1, UserID: `U00${i + 1}`, FullName, IsActive: true, Modified: date,
+        })) },
+        {
+          name: 'Schedules',
+          aliases: ['ScheduleEvents', 'Schedules_Master', 'SupportSchedule'],
+          items: users.map((name, i) => ({
+            Id: 101 + i, Title: '迎え送迎（E2E）', Category: 'User', ServiceType: 'transport',
+            EventDate: `${date}T08:30:00+09:00`, EndDate: `${date}T09:00:00+09:00`,
+            Start: `${date}T08:30:00+09:00`, End: `${date}T09:00:00+09:00`,
+            Status: 'Planned', TargetUserId: `U00${i + 1}`, cr014_personName: name,
+            AssignedStaffId: null, VehicleId: null, '@odata.etag': `"g2-${101 + i}"`,
+          })),
+        },
+      ],
+      fallback: { status: 200, body: { value: [] } },
+    });
+    // The shared contextinfo handler continues non-POST requests to the network.
+    await page.route('**/_api/contextinfo', route =>
+      route.request().method() === 'POST' ? route.fallback() : route.abort());
+    await page.addInitScript(() => {
+      const w = window as typeof window & { __ENV__?: Record<string, string> };
+      w.__ENV__ = {
+        ...w.__ENV__, VITE_FORCE_SHAREPOINT: '1', VITE_DATA_PROVIDER: 'sharepoint',
+        VITE_SKIP_SHAREPOINT: '0', VITE_DEMO_MODE: '0', VITE_FEATURE_USERS_SP: '1',
+      };
+      localStorage.setItem('skipLogin', '1');
+      localStorage.setItem('demo', '0');
+    });
 
-    await expect(page.getByTestId('transport-assignment-vehicle-card-1')).toBeVisible({ timeout: 60000 });
-
-    const driverSelect = page.getByTestId('transport-assignment-driver-select-1');
-    await driverSelect.click();
-    await page.getByRole('option', { name: /佐藤/ }).click();
-    
-    const saveButton = page.getByTestId('transport-assignment-save-button');
+    const writes: { id: string; method: string; etag?: string; ifMatch: string }[] = [];
+    const reads = new Map<string, string>();
+    page.on('response', response => {
+      const id = response.url().match(/Schedules.*items\((\d+)\)/i)?.[1];
+      if (id && response.request().method() === 'GET' && response.ok()) {
+        reads.set(id, response.headers().etag);
+      }
+    });
+    page.on('request', request => {
+      if (!/_api.*items/i.test(request.url()) || ['GET', 'OPTIONS'].includes(request.method())) return;
+      const id = request.url().match(/Schedules.*items\((\d+)\)/i)?.[1] ?? '';
+      const headers = request.headers();
+      writes.push({ id, method: headers['x-http-method'], etag: reads.get(id), ifMatch: headers['if-match'] });
+    });
+    await bootstrapDashboard(page, { initialPath: `/transport/assignments?date=${date}` });
+    const control = (id: string) => page.getByTestId(`transport-assignment-${id}`);
+    const saveButton = control('save-button');
+    const driver = async (vehicle: number, label: RegExp) => {
+      expect(await selectMuiOptionByLabel(page, control(`driver-select-${vehicle}`), label)).toBe(true);
+    };
+    await expect(control('vehicle-card-1')).toBeVisible({ timeout: 60000 });
+    for (const vehicle of [1, 2]) {
+      await expect(control(`add-user-select-${vehicle}`)).toBeVisible();
+      expect(await selectMuiOptionByLabel(page, control(`add-user-select-${vehicle}`), new RegExp(users[vehicle - 1]))).toBe(true);
+      await control(`vehicle-card-${vehicle}`).getByRole('button', { name: '追加' }).click();
+    }
+    await expect(control('insight-missing_driver')).toBeVisible();
     await expect(saveButton).toBeEnabled();
+    await driver(1, /佐藤/);
+    await driver(2, /鈴木/);
+    await expect(saveButton).toBeEnabled();
+
+    await driver(2, /佐藤/);
+    await expect(control('insight-conflict')).toBeVisible();
+    await expect(control('payload-count')).toContainText('2件');
+    await expect(saveButton).toBeDisabled();
+    await saveButton.scrollIntoViewIfNeeded();
+    const box = await saveButton.boundingBox();
+    if (!box) throw new Error('Save button is not visible');
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    expect(writes).toEqual([]);
+
+    await driver(2, /鈴木/);
+    await expect(control('insight-conflict')).toHaveCount(0);
+    await expect(saveButton).toBeEnabled();
+    expect(writes).toEqual([]);
+    reads.clear();
+    await saveButton.click();
+    await expect(page.getByText(/^保存済み \(/).first()).toBeVisible();
+    expect(writes).toHaveLength(2);
+    for (const id of ['101', '102']) {
+      const etag = `"g2-${id}"`;
+      expect(writes).toContainEqual({ id, method: 'MERGE', etag, ifMatch: etag });
+    }
   });
 });
