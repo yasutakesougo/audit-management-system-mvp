@@ -128,13 +128,8 @@ test.describe('Users TransportCourse update reflects in transport assignments', 
     await editForm.getByRole('combobox', { name: '送迎固定コース' }).selectOption({ label: '金沢' });
 
     await editForm.getByRole('button', { name: '保存' }).click();
-    await expect(page.getByText('ユーザー情報を更新しました').first()).toBeVisible();
-    await editForm.getByRole('button', { name: '閉じる' }).click();
-    const discardDialog = page.getByRole('dialog', { name: '未保存の変更があります' });
-    if (await discardDialog.isVisible()) {
-      await discardDialog.getByRole('button', { name: '閉じる' }).click();
-    }
     await editForm.waitFor({ state: 'detached' });
+    await expect(page.getByText('ユーザー情報を更新しました', { exact: true })).toBeVisible();
 
     // After update: fixed-course default should be available via weekday-default apply.
     await page.goto('/transport/assignments', { waitUntil: 'domcontentloaded' });

@@ -29,20 +29,9 @@ export function useUserOrchestrator(deps: UserOrchestratorDeps) {
     setSaving(true);
     setError(null);
     
+    let updated;
     try {
-      const updated = await repository.update(userId, formData as UserRepositoryUpdateDto);
-      
-      recordAudit({
-        action: 'UPDATE_USER_PROFILE',
-        targetId: userId,
-        status: 'SUCCESS',
-        durationMs: performance.now() - startTime,
-        metadata: { fields: Object.keys(formData) }
-      });
-
-      showSnack('success', 'ユーザー情報を更新しました');
-      reset(updated);
-      onSuccess?.(userId);
+      updated = await repository.update(userId, formData as UserRepositoryUpdateDto);
     } catch (e) {
       const durationMs = performance.now() - startTime;
       const message = e instanceof Error ? e.message : '更新に失敗しました';
@@ -62,9 +51,28 @@ export function useUserOrchestrator(deps: UserOrchestratorDeps) {
 
       setError(message);
       showSnack('error', `更新に失敗しました: ${message}`);
+      return;
     } finally {
       setSaving(false);
     }
+
+    // The write has committed. UI failures must not produce a failed mutation audit.
+    try {
+      recordAudit({
+        action: 'UPDATE_USER_PROFILE',
+        targetId: userId,
+        status: 'SUCCESS',
+        durationMs: performance.now() - startTime,
+        metadata: { fields: Object.keys(formData) }
+      });
+
+      showSnack('success', 'ユーザー情報を更新しました');
+      reset(updated);
+      onSuccess?.(userId);
+    } catch {
+      showSnack('success', '保存済みです。画面を再読み込みしてください。');
+    }
+    return updated;
   }, [formData, pageState.isSaving, repository, setSaving, setError, reset, showSnack, onSuccess]);
 
   /**
