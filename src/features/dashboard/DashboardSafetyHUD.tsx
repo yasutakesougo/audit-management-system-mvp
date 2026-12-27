@@ -11,7 +11,7 @@ import ExpandMoreIcon from '@mui/icons-material/ExpandMore';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-import { createCrossModuleAlertScenarios } from '@/features/cross-module/mockData';
+import { createCrossModuleAlertScenarios, createMockDailyUserSnapshot } from '@/features/cross-module/mockData';
 import { buildCrossModuleDashboardAlerts } from '@/features/dashboard/crossModuleAlerts';
 import { convertDashboardAlertsToSafetyHUD, getAlertIcon } from '@/lib/safetyHUDLogic';
 import { TESTIDS, tid, tidWithSuffix } from '@/testids';
@@ -33,7 +33,13 @@ const severityChipColor: Record<'error' | 'warning' | 'info', 'error' | 'warning
 
 const DashboardSafetyHUD: React.FC<DashboardSafetyHUDProps> = ({ date = defaultDate() }) => {
   const hudAlerts = useMemo(() => {
-    const { snapshots } = createCrossModuleAlertScenarios(date);
+    const s5Name = import.meta.env.VITE_E2E === '1' &&
+      typeof window !== 'undefined' &&
+      ['localhost', '127.0.0.1'].includes(window.location.hostname) &&
+      window.sessionStorage.getItem('s5Synthetic001');
+    const snapshots = s5Name
+      ? [createMockDailyUserSnapshot('001', s5Name, date, 'absence-activity-mismatch')]
+      : createCrossModuleAlertScenarios(date).snapshots;
     const dashboardAlerts = buildCrossModuleDashboardAlerts(snapshots);
     return convertDashboardAlertsToSafetyHUD(dashboardAlerts);
   }, [date]);

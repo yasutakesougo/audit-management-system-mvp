@@ -239,69 +239,81 @@ test.describe('C-4: Cross-Module Issues E2E', () => {
     });
 
     test('S5: Cross-Module Navigation Full Circle', async ({ page }) => {
-      // フル統合シナリオ：Dashboard → Alert → Activity → Attendance → Dashboard
-
-      // 1. Dashboard開始
-      await bootstrapDashboard(page, { initialPath: '/dashboard' });
+      const { mockRecords } = await import('../../src/pages/dailyRecordMockData');
+      const { setupSharePointStubs } = await import('./_helpers/setupSharePointStubs');
+      const id = '001';
+      const name = mockRecords.find(record => record.userId === id)?.userName;
+      if (!name) throw new Error('Missing S5 activity fixture');
+      const date = '2026-12-25';
+      await page.clock.setFixedTime(new Date(date + 'T10:00:00+09:00'));
+      const violations: string[] = [];
+      const local = (url: URL) => ['localhost', '127.0.0.1'].includes(url.hostname);
+      const safe = (url: URL, method: string) => local(url) && (
+        method === 'GET' || method === 'HEAD' ||
+        (method === 'POST' && /\/_api\/contextinfo$/i.test(url.pathname))
+      );
+      page.on('request', request => {
+        if (!safe(new URL(request.url()), request.method())) violations.push(request.method());
+      });
+      await page.route('**/*', route => safe(new URL(route.request().url()), route.request().method())
+        ? route.fallback() : route.abort());
+      await setupSharePointStubs(page, { lists: [] });
+      await page.addInitScript((syntheticName: string) => {
+        sessionStorage.setItem('s5Synthetic001', syntheticName);
+        const w = window as typeof window & { __ENV__?: Record<string, string> };
+        w.__ENV__ = {
+          ...w.__ENV__, VITE_FORCE_SHAREPOINT: '1', VITE_DATA_PROVIDER: 'sharepoint',
+          VITE_SKIP_SHAREPOINT: '0', VITE_DEMO_MODE: '0', VITE_FEATURE_USERS_SP: '1',
+        };
+        localStorage.setItem('skipLogin', '1');
+        localStorage.setItem('demo', '0');
+      }, name);
+      await bootstrapDashboard(page, {
+        initialPath: '/dashboard?zeroscroll=0',
+      });
       await expect(page.getByTestId('dashboard-page')).toBeVisible();
-
-      // 2. Safety HUDアラート確認
-      const hud = getDashboardHud(page);
-      if ((await hud.count()) === 0) {
-        test.skip(true, 'No dashboard HUD found for full circle navigation test');
-        return;
-      }
+      const hud = page.getByTestId('dashboard-safety-hud');
       await expect(hud).toBeVisible();
+      const alert = hud.getByRole('link').filter({ hasText: '当日欠席なのに活動完了' });
+      await expect(alert).toContainText(name);
+      await alert.click();
+      await expect(page).toHaveURL(url => url.pathname === '/daily/activity' &&
+        url.searchParams.get('userId') === id && url.searchParams.get('date') === date);
+      const card = page.locator(`[data-person-id="${id}"][data-date-ymd="${date}"]`);
+      await expect(card).toBeVisible();
+      await expect(card).toContainText(name);
+      await card.getByTestId(/^menu-button-/).click();
 
-      const alerts = getHudAlerts(page);
-      const alertCount = await alerts.count();
-
-      if (alertCount > 0) {
-        // 3. アラートから Activity へ
-        const firstAlert = alerts.first();
-        await firstAlert.click();
-
-        // Activity または Attendance に遷移
-        await page.waitForURL(/\/(daily\/(activity|attendance)|dashboard)/);
-
-        if (page.url().includes('/daily/activity')) {
-          // 4. Activity から Attendance への Navigation（C-2機能）
-          await expect(page.getByTestId('records-daily-root')).toBeVisible();
-
-          // Activity の メニューから Attendance への遷移を試行
-          const menuButtons = page.locator('[aria-label*="メニューを開く"], [aria-label*="more"]');
-          const menuButton = menuButtons.first();
-          if (await menuButton.isVisible()) {
-            await menuButton.click({ force: true, noWaitAfter: true, timeout: 5000 });
-
-            const attendanceMenuItem = page.getByText('通所状況を見る');
-            if (await attendanceMenuItem.isVisible()) {
-              await attendanceMenuItem.click();
-
-              // 5. Attendance ページ到達
-              await expect(page).toHaveURL(/\/daily\/attendance/);
-              await expect(page.getByTestId('heading-attendance')).toBeVisible();
-
-              // 6. Attendance から Activity への Navigation
-              const userCards = page.locator('[data-testid^="card-"]');
-              if (await userCards.count() > 0) {
-                const activityButton = userCards.first().getByTestId(/btn-activity-/);
-                if (await activityButton.isVisible()) {
-                  await activityButton.click();
-
-                  // 7. Activity ページに戻る
-                  await expect(page).toHaveURL(/\/daily\/activity/);
-                  await expect(page.getByTestId('records-daily-root')).toBeVisible();
-                }
-              }
-            }
-          } else {
-            test.skip(true, 'Activity menu button not visible on this run');
-          }
-        }
-      } else {
-        test.skip(true, 'No alerts found for full circle navigation test');
-      }
+      const person = { Id: 1, Title: name, UserCode: id, UserID: id, FullName: name, IsActive: true };
+      const absence = { Id: 2, Title: id, UserCode: id, RecordDate: date, Status: '欠席' };
+      const reads = new Set<string>();
+      await page.route('**/*', async route => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (!safe(url, request.method())) return route.abort();
+        const list = decodeURIComponent(url.pathname).match(/getbytitle\('(AttendanceUsers|AttendanceDaily|Users_Master)'\)\/items$/i)?.[1];
+        if (!list) return route.fallback();
+        expect(request.method()).toBe('GET');
+        const value = [list === 'AttendanceDaily' ? absence : person];
+        await route.fulfill({ status: 200, json: { value } });
+        reads.add(list);
+      });
+      await page.getByText('通所状況を見る', { exact: true }).click();
+      await expect(page).toHaveURL(url => url.pathname === '/daily/attendance' &&
+        url.searchParams.get('userId') === id && url.searchParams.get('date') === date);
+      const row = page.locator(`[data-usercode="${id}"]`);
+      await expect(row).toBeVisible();
+      await expect(row).toContainText(name);
+      await expect(row).toContainText(id);
+      await expect(row).toContainText('欠席');
+      await expect(page.locator('input[type=date]')).toHaveValue(date);
+      expect(reads.has('AttendanceUsers')).toBe(true);
+      expect(reads.has('AttendanceDaily')).toBe(true);
+      await page.getByTestId('daily-dialog-close').click();
+      await expect(page).toHaveURL(url => url.pathname === '/today');
+      await expect(page.getByTestId(/^today-(hero|user-list)/).first()).toBeVisible();
+      expect(violations).toEqual([]);
+      console.log("S5: same synthetic 001, attendance reads verified, Today visible, prohibited requests=0");
     });
   });
 });

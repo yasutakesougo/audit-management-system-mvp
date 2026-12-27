@@ -1,0 +1,101 @@
+name: S5 isolated 2648
+on:
+  push:
+    branches: [verify/s5-isolated-2648]
+permissions:
+  contents: read
+jobs:
+  isolation:
+    if: github.run_attempt == 1 && github.event.created
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install locked tools and verify browser
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git ls-files -s src/features/dashboard/DashboardSafetyHUD.tsx tests/e2e/cross-module-issues.spec.ts
+          npm ci --no-audit --no-fund --fetch-retries=0
+          node - <<'NODE'
+          const assert = require('node:assert/strict');
+          assert.equal(require('./package-lock.json').packages['node_modules/playwright-core'].version,'1.58.2');
+          assert.equal(require('playwright-core/package.json').version,'1.58.2');
+          const shell = require('./node_modules/playwright-core/browsers.json').browsers.find(b=>b.name==='chromium-headless-shell');
+          assert.equal(shell.browserVersion,'145.0.7632.6');
+          assert.equal(shell.revision,'1208');
+          NODE
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/s5-browsers"
+          cp -R node_modules/playwright-core "$RUNNER_TEMP/s5-core"
+          fetcher="$RUNNER_TEMP/s5-core/lib/server/registry/browserFetcher.js"
+          sed -i 's/const retryCount = 5;/const retryCount = 1;/' "$fetcher"
+          grep -F 'const retryCount = 1;' "$fetcher"
+          node "$RUNNER_TEMP/s5-core/cli.js" install chromium --only-shell --with-deps
+          shell="$PLAYWRIGHT_BROWSERS_PATH/chromium_headless_shell-1208/chrome-headless-shell-linux64/chrome-headless-shell"
+          test -f "$shell" && test ! -L "$shell"
+          "$shell" --version | grep -F '145.0.7632.6'
+          echo "PLAYWRIGHT_BROWSERS_PATH=$PLAYWRIGHT_BROWSERS_PATH" >> "$GITHUB_ENV"
+      - name: Loopback only
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo unshare --net -- bash -eu -c '
+            ip link set lo up
+            test "$(ip -o link | wc -l)" = 1
+            test -z "$(ip route show default)"
+            test -z "$(ip -6 route show default)"
+            exec sudo -u "$1" env -i PATH="$2" HOME="$3" PLAYWRIGHT_BROWSERS_PATH="$4" TMPDIR="$5" bash -eu -o pipefail
+          ' isolated "$(id -un)" "$PATH" "$HOME" "$PLAYWRIGHT_BROWSERS_PATH" "$RUNNER_TEMP" <<'ISOLATED'
+          export CI=true TZ=Asia/Tokyo PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173
+          export PLAYWRIGHT_WEB_SERVER_URL="$PLAYWRIGHT_BASE_URL" PLAYWRIGHT_WEB_SERVER_COMMAND=false
+          export BROWSER_CI_PROFILE=deep DEEP_SKIP_SHAREPOINT=1 DEEP_FORCE_SHAREPOINT=0 DEEP_DATA_PROVIDER=memory DEEP_DEMO_MODE=1 DEEP_FEATURE_USERS_SP=1
+          export PW_USE_PREVIEW=1 PLAYWRIGHT_SKIP_BUILD=1 BROWSER_CI_REFERENCE="$TMPDIR/s5ref.json"
+          cp public/env.runtime.json "$BROWSER_CI_REFERENCE"
+          node scripts/ci/browser-runtime-ci.mjs stage "$BROWSER_CI_REFERENCE"
+          cat > "$TMPDIR/s5.sh" <<'TEST'
+          set -euo pipefail
+          export NODE_OPTIONS=--max-old-space-size=6000
+          VITE_E2E=0 npm run build -- --outDir "$TMPDIR/ordinary" > "$TMPDIR/build.log"
+          test -s "$TMPDIR/ordinary/index.html"
+          if grep -rFq --include='*.js' s5Synthetic001 "$TMPDIR/ordinary"; then exit 1; else test "$?" = 1; fi
+          echo ordinary-build-seam-absent
+          VITE_E2E=1 npm run build -- --config vite.ci-loopback.config.ts > "$TMPDIR/preview.log"
+          grep -rFq --include='*.js' s5Synthetic001 dist
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          node --input-type=module -e "
+            import {preview} from 'vite';
+            import {writeFileSync} from 'node:fs';
+            await preview({configFile:'vite.ci-loopback.config.ts',preview:{host:'127.0.0.1',port:5173,strictPort:true}});
+            writeFileSync(process.env.TMPDIR+'/s5-ready','1');
+          " &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          until test -e "$TMPDIR/s5-ready"; do kill -0 "$pid"; sleep 0.1; done
+          node scripts/ci/browser-runtime-ci.mjs served "$PLAYWRIGHT_BASE_URL"
+          node_modules/.bin/playwright test tests/e2e/cross-module-issues.spec.ts tests/e2e/fortress.spec.ts --grep 'S[1-5]:|gracefully handles malformed Id' --project=chromium --workers=1 --retries=0 --reporter=json > "$TMPDIR/report.json" || failed=1
+          node - "$TMPDIR/report.json" <<'RESULT'
+          const report = require(process.argv[2]);
+          const cases = [];
+          function visit(s) {
+            for(const spec of s.specs??[]) for(const test of spec.tests) {
+              const results=test.results;
+              console.log(spec.id, spec.title, results.map(r=>r.status));
+              cases.push([spec.title,results]);
+            }
+            (s.suites??[]).forEach(visit);
+          }
+          visit(report);
+          if(cases.length!==6 || cases.some(([,r])=>r.length!==1 || r[0].status!=='passed')) process.exit(1);
+          RESULT
+          test "${failed:-0}" = 0
+          npm run typecheck
+          node_modules/.bin/eslint src/features/dashboard/DashboardSafetyHUD.tsx tests/e2e/cross-module-issues.spec.ts
+          TEST
+          bash scripts/ci/browser-env-exec.sh "$TMPDIR/s5.sh"
+          ISOLATED
