@@ -1,7 +1,7 @@
-name: S5 isolated 2648
+name: S5 paired diagnostics 2648
 on:
   push:
-    branches: [verify/s5-isolated-2648]
+    branches: [verify/s5-diagnostics-2648]
 permissions:
   contents: read
 jobs:
@@ -13,6 +13,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 5253c67daff7948dc716b9c806a89305ff6a9253
+          path: baseline
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -20,9 +26,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test "$(git -C baseline rev-parse HEAD)" = 5253c67daff7948dc716b9c806a89305ff6a9253
+          cmp baseline/package-lock.json candidate/package-lock.json
+          cd candidate
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           git ls-files -s src/features/dashboard/DashboardSafetyHUD.tsx tests/e2e/cross-module-issues.spec.ts
-          npm ci --no-audit --no-fund --fetch-retries=0
+          npm ci --no-audit --no-fund --fetch-retries=0 > "$RUNNER_TEMP/install.log" 2>&1
+          cp -a node_modules ../baseline/
           node - <<'NODE'
           const assert = require('node:assert/strict');
           assert.equal(require('./package-lock.json').packages['node_modules/playwright-core'].version,'1.58.2');
@@ -56,46 +66,116 @@ jobs:
           export PLAYWRIGHT_WEB_SERVER_URL="$PLAYWRIGHT_BASE_URL" PLAYWRIGHT_WEB_SERVER_COMMAND=false
           export BROWSER_CI_PROFILE=deep DEEP_SKIP_SHAREPOINT=1 DEEP_FORCE_SHAREPOINT=0 DEEP_DATA_PROVIDER=memory DEEP_DEMO_MODE=1 DEEP_FEATURE_USERS_SP=1
           export PW_USE_PREVIEW=1 PLAYWRIGHT_SKIP_BUILD=1 BROWSER_CI_REFERENCE="$TMPDIR/s5ref.json"
-          cp public/env.runtime.json "$BROWSER_CI_REFERENCE"
-          node scripts/ci/browser-runtime-ci.mjs stage "$BROWSER_CI_REFERENCE"
           cat > "$TMPDIR/s5.sh" <<'TEST'
           set -euo pipefail
           export NODE_OPTIONS=--max-old-space-size=6000
+          if [[ $PWD = */candidate ]]; then
           VITE_E2E=0 npm run build -- --outDir "$TMPDIR/ordinary" > "$TMPDIR/build.log"
           test -s "$TMPDIR/ordinary/index.html"
           if grep -rFq --include='*.js' s5Synthetic001 "$TMPDIR/ordinary"; then exit 1; else test "$?" = 1; fi
           echo ordinary-build-seam-absent
+          fi
           VITE_E2E=1 npm run build -- --config vite.ci-loopback.config.ts > "$TMPDIR/preview.log"
-          grep -rFq --include='*.js' s5Synthetic001 dist
+          if [[ $PWD = */candidate ]]; then grep -rFq --include='*.js' s5Synthetic001 dist; fi
           node scripts/ci/browser-runtime-ci.mjs dist dist
+          export READY="$TMPDIR/ready-${PWD##*/}"
           node --input-type=module -e "
             import {preview} from 'vite';
             import {writeFileSync} from 'node:fs';
             await preview({configFile:'vite.ci-loopback.config.ts',preview:{host:'127.0.0.1',port:5173,strictPort:true}});
-            writeFileSync(process.env.TMPDIR+'/s5-ready','1');
+            writeFileSync(process.env.READY,'1');
           " &
           pid=$!
           trap 'kill "$pid"' EXIT
-          until test -e "$TMPDIR/s5-ready"; do kill -0 "$pid"; sleep 0.1; done
+          until test -e "$READY"; do kill -0 "$pid"; sleep 0.1; done
           node scripts/ci/browser-runtime-ci.mjs served "$PLAYWRIGHT_BASE_URL"
-          node_modules/.bin/playwright test tests/e2e/cross-module-issues.spec.ts tests/e2e/fortress.spec.ts --grep 'S[1-5]:|gracefully handles malformed Id' --project=chromium --workers=1 --retries=0 --reporter=json > "$TMPDIR/report.json" || failed=1
-          node - "$TMPDIR/report.json" <<'RESULT'
-          const report = require(process.argv[2]);
-          const cases = [];
-          function visit(s) {
-            for(const spec of s.specs??[]) for(const test of spec.tests) {
-              const results=test.results;
-              console.log(spec.id, spec.title, results.map(r=>r.status));
-              cases.push([spec.title,results]);
-            }
-            (s.suites??[]).forEach(visit);
-          }
-          visit(report);
-          if(cases.length!==6 || cases.some(([,r])=>r.length!==1 || r[0].status!=='passed')) process.exit(1);
-          RESULT
-          test "${failed:-0}" = 0
-          npm run typecheck
-          node_modules/.bin/eslint src/features/dashboard/DashboardSafetyHUD.tsx tests/e2e/cross-module-issues.spec.ts
+          node - <<'PROBE'
+          const fs=require('fs');
+          const file='tests/e2e/cross-module-issues.spec.ts';
+          const lines=fs.readFileSync(file,'utf8').split('\n');
+          const candidate=process.cwd().endsWith('/candidate');
+          const end=candidate?317:305;
+          if(!lines[240].includes('S5:') || lines[end-1].trim()!=='});') throw Error('layout');
+          const marks=candidate?
+            {242:'ACTIVITY_IMPORT',243:'STUB_IMPORT',246:'FIXTURE',247:'DATE',248:'CLOCK',260:'STUB',273:'BOOT',274:'DASHBOARD',276:'HUD',278:'ALERT',279:'CLICK',281:'ACTIVITY_ROUTE',283:'CARD',284:'ACTIVITY',285:'MENU',301:'ATTENDANCE_CLICK',303:'ATTENDANCE_ROUTE',305:'ROW',306:'ROW_NAME',307:'ROW_CODE',308:'ABSENCE',309:'DATE_FIELD',310:'USERS_READ',311:'DAILY_READ',312:'CANCEL',313:'TODAY_ROUTE',314:'TODAY',315:'ZERO'}:
+            {245:'BOOT',246:'DASHBOARD',254:'HUD',262:'CLICK',265:'ROUTE_OR_DASHBOARD',269:'ACTIVITY',275:'MENU',279:'ATTENDANCE_CLICK',282:'ATTENDANCE_ROUTE',283:'ATTENDANCE',294:'RETURN'};
+          lines[240]+= `
+            const {writeFileSync:saveDiag}=await import('node:fs');
+            const diag={last:'START',writes:0,external:0,finished:false,users:0,daily:0};
+            const recordDiag=()=>saveDiag('.s5-count',JSON.stringify(diag));
+            page.context().on('request', req=>{
+              const u=new URL(req.url());
+              if(!['localhost','127.0.0.1'].includes(u.hostname)) diag.external++;
+              if(!['GET','HEAD','OPTIONS'].includes(req.method()) && !(req.method()==='POST' && /\\/_api\\/contextinfo$/i.test(u.pathname))) diag.writes++;
+              if(req.method()==='GET' && /AttendanceUsers/i.test(u.pathname)) diag.users++;
+              if(req.method()==='GET' && /AttendanceDaily/i.test(u.pathname)) diag.daily++;
+              if(diag.external||diag.writes){recordDiag();process.kill(process.ppid,'SIGTERM');process.exit(86);}
+            });
+            try {
+          `.replace(/\n/g,' ');
+          for(const [line,label] of Object.entries(marks)) lines[line-1]+=" diag.last='"+label+"';";
+          lines[end-1]=' diag.finished=true; } finally { recordDiag(); } '+lines[end-1];
+          fs.writeFileSync(file,lines.join('\n'));
+          PROBE
+          node_modules/.bin/playwright test tests/e2e/cross-module-issues.spec.ts tests/e2e/fortress.spec.ts --grep 'S[1-5]:|gracefully handles malformed Id' --project=chromium --workers=1 --retries=0 --trace=off --reporter=json > .s5-json 2>.s5-err || touch .s5-failed
           TEST
-          bash scripts/ci/browser-env-exec.sh "$TMPDIR/s5.sh"
+          root=$PWD
+          for side in baseline candidate; do
+            cd "$root/$side"
+            echo "PROFILE $side"
+            cp public/env.runtime.json "$BROWSER_CI_REFERENCE"
+            node scripts/ci/browser-runtime-ci.mjs stage "$BROWSER_CI_REFERENCE" > "$TMPDIR/stage" 2>&1
+            bash scripts/ci/browser-env-exec.sh "$TMPDIR/s5.sh" > "$TMPDIR/$side.log" 2>&1 || { echo "SETUP_FAILED $side"; exit 1; }
+            if [[ $side == candidate ]]; then grep -Fx ordinary-build-seam-absent "$TMPDIR/$side.log"; fi
+            node - <<'RESULT'
+            const fs=require('fs');
+            const side=process.cwd().split('/').pop();
+            const reasons=[
+              [/No dashboard HUD/,'HUD_ABSENT'],[/No (HUD )?alerts/,'ALERTS_ABSENT'],
+              [/No attendance_activity_mismatch/,'MISMATCH_ABSENT'],[/No completion_gap/,'GAP_ABSENT'],
+              [/No data_missing/,'MISSING_ABSENT'],[/Activity menu button/,'MENU_HIDDEN']
+            ];
+            const rows=[];
+            function visit(s){
+              for(const spec of s.specs??[]) for(const t of spec.tests){
+                const key=spec.title.match(/^S[1-5]:/)?.[0].slice(0,2)??'C1';
+                const file=key==='C1'?'fortress.spec.ts':'cross-module-issues.spec.ts';
+                const r=t.results[0]??{}, e=r.error??r.errors?.[0]??{};
+                const msg=String(e.message??'').replace(/\x1b\[[0-9;]*m/g,'');
+                const loc=String(e.stack??'').split('\n').find(l=>l.includes(file+':'));
+                const line=Number(loc?.split(file+':')[1]?.match(/^\d+/)?.[0] ?? (e.location?.file?.endsWith(file)?e.location.line:0));
+                const skip=[...(t.annotations??[]),...(r.annotations??[])].find(a=>a.type==='skip')?.description??'';
+                const code=r.status==='skipped'?reasons.find(([re])=>re.test(skip))?.[1]??'UNKNOWN':
+                  r.status==='passed'?'PASS':
+                  /strict mode violation/.test(msg)?'STRICT':
+                  /Missing S5 activity fixture/.test(msg)?'FIXTURE':
+                  /Cannot find|Failed to resolve|not defined|module/.test(msg)?'IMPORT_OR_INIT':
+                  /toBeVisible|toContainText|toHaveURL|toHaveValue|toBe\b|toEqual/.exec(msg)?.[0]??
+                  (/click/.test(msg)?'CLICK':/timeout/i.test(msg)?'TIMEOUT':'UNKNOWN');
+                const row={side,key,id:/^[a-f0-9]+-[a-f0-9]+$/.test(spec.id)?spec.id:'UNKNOWN',status:r.status,code,file:'tests/e2e/'+file,line:line||spec.line,location:line?'failure':'definition',attempts:t.results.length};
+                if(r.status==='failed') row.detail=/element\(s\) not found|no elements|locator resolved to 0/i.test(msg)?'NO_MATCH':/Received string|Received:|unexpected value/.test(msg)?'VALUE':'UNSPECIFIED';
+                if(skip){
+                  const n=fs.readFileSync(row.file,'utf8').split('\n').findIndex((l,i)=>i+1>=spec.line&&l.includes('test.skip(')&&l.includes(skip));
+                  if(n>=0){row.line=n+1;row.location='skip';}
+                }
+                rows.push(row); console.log(JSON.stringify(row));
+              }
+              (s.suites??[]).forEach(visit);
+            }
+            try {visit(JSON.parse(fs.readFileSync('.s5-json','utf8')));} catch {console.log('REPORT_UNKNOWN');}
+            let d;
+            try {d=JSON.parse(fs.readFileSync('.s5-count','utf8'));} catch {console.log('COUNTERS_UNKNOWN');}
+            if(d){
+              console.log('S5_OBSERVATION',side,/^[A-Z_]+$/.test(d.last)?d.last:'UNKNOWN',d.finished?'BODY_END':'PARTIAL',...['writes','external','users','daily'].map(k=>k+'='+Number(d[k])));
+              if(d.writes||d.external) process.exit(86);
+            }
+            if(d?.finished && (side==='baseline'||d.last==='ZERO') && d.writes===0 && d.external===0 && new Set(rows.map(x=>x.key)).size===6 && rows.length===6 && rows.every(x=>x.attempts===1&&x.status==='passed'&&x.id!=='UNKNOWN')&&!fs.existsSync('.s5-failed')) fs.writeFileSync('.s5-pass','ok');
+          RESULT
+          done
+          cd "$root/candidate"
+          git show HEAD:tests/e2e/cross-module-issues.spec.ts > tests/e2e/cross-module-issues.spec.ts
+          git diff --exit-code --quiet -- tests/e2e/cross-module-issues.spec.ts
+          if npm run typecheck > "$TMPDIR/types" 2>&1; then echo TYPECHECK_PASS; else echo TYPECHECK_FAIL; touch .static-fail; fi
+          if node_modules/.bin/eslint src/features/dashboard/DashboardSafetyHUD.tsx tests/e2e/cross-module-issues.spec.ts > "$TMPDIR/lint" 2>&1; then echo LINT_PASS; else echo LINT_FAIL; touch .static-fail; fi
+          test -f ../baseline/.s5-pass && test -f .s5-pass && test ! -e .static-fail
           ISOLATED
