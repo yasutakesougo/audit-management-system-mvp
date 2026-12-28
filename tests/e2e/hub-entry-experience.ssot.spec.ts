@@ -68,7 +68,7 @@ test.describe('hub entry experience ssot e2e', () => {
 
     await ensureNavVisible(page);
     await expect(page.getByTestId('nav-support-plan-guide')).toBeVisible();
-    await expect(page.getByTestId('nav-analysis')).toHaveCount(0);
+    await expect(page.getByTestId('nav-isp-editor')).toHaveCount(0);
     await closeNavOverlayIfOpen(page);
 
     await page.getByTestId('hub-entry-open-planning-guide').click();
@@ -85,7 +85,7 @@ test.describe('hub entry experience ssot e2e', () => {
     await expect(page.getByTestId('hub-entry-card-planning-compare')).toBeVisible();
 
     await ensureNavVisible(page);
-    await expect(page.getByTestId('nav-analysis')).toBeVisible();
+    await expect(page.getByTestId('nav-isp-editor')).toBeVisible();
     await closeNavOverlayIfOpen(page);
 
     await page.getByTestId('hub-entry-open-planning-compare').click();
