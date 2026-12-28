@@ -41,12 +41,7 @@ test.describe('users search & filter (seeded)', () => {
         label: 'users-tab-list',
       });
 
-      const maybeOpen = page.getByTestId(TESTIDS['users-panel-open']);
-      const openCount = await maybeOpen.count().catch(() => 0);
-      if (openCount > 0) {
-        await scrollAndClick(maybeOpen, page, { testInfo, label: 'users-panel-open' });
-      }
-
+      // The visible list tab opens the list; users-panel-open is a hidden legacy control.
       const panel = page.getByTestId(TESTIDS['users-panel-root']);
       await waitVisible(panel, page, { testInfo, label: 'users-panel-root' });
 
