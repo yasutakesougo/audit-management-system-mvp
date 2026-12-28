@@ -21,6 +21,7 @@ test.describe('Support Planning Sheet — Iceberg Creation Flow', () => {
           VITE_SKIP_SHAREPOINT: '0',
           VITE_SKIP_LOGIN: '1',
           VITE_DEMO_MODE: '0',
+          VITE_FORCE_DEMO: '0',
           VITE_DATA_PROVIDER: 'sharepoint',
           VITE_FORCE_SHAREPOINT: '1',
           VITE_SKIP_PROVISIONING: '1',

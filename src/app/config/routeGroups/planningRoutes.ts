@@ -13,6 +13,7 @@ export const PLANNING_ROUTES = {
     to: '/support-plan-guide',
     isActive: (pathname: string) => pathname.startsWith('/support-plan-guide'),
     icon: undefined,
+    testId: TESTIDS.nav.supportPlanGuide,
     audience: NAV_AUDIENCE.staff as NavAudience,
     group: 'planning' as NavGroupKey,
     tier: 'more' as const,
