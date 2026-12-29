@@ -6,7 +6,9 @@ import { TESTIDS } from '../../src/testids';
 
 type AgendaSeed = {
   handoffTimeline?: Array<{
+    id: number;
     userDisplayName: string;
+    status: '未対応' | '対応中' | '対応済';
     timeBand: string;
   }>;
   dashboard?: {
@@ -19,7 +21,8 @@ const agendaSeed = JSON.parse(readFileSync(agendaSeedPath, 'utf-8')) as AgendaSe
 
 const DASHBOARD_URL = '/dashboard';
 const TIMELINE_RECORDS = Array.isArray(agendaSeed.handoffTimeline) ? agendaSeed.handoffTimeline : [];
-const TIMELINE_USERS = TIMELINE_RECORDS.map((record) => record.userDisplayName);
+const ACTION_REQUIRED_RECORDS = TIMELINE_RECORDS.filter((record) => record.status === '未対応' || record.status === '対応中');
+const COMPLETED_RECORDS = TIMELINE_RECORDS.filter((record) => record.status === '対応済');
 const SUMMARY_CHIPS = agendaSeed.dashboard?.summaryChips ?? [];
 const MORNING_COUNT = TIMELINE_RECORDS.filter((record) => ['朝', '午前'].includes(record.timeBand)).length;
 const EVENING_COUNT = TIMELINE_RECORDS.filter((record) => ['午後', '夕方'].includes(record.timeBand)).length;
@@ -68,31 +71,52 @@ test.describe('Agenda happy path', () => {
     await timelineLink.click();
     await expect(page).toHaveURL(/\/handoff-timeline/);
 
-    // The deterministic timeline seed renders the three expected handoffs.
+    // The day view initially shows only handoffs requiring action.
     await expect(page.getByTestId(TESTIDS['agenda-page-root'])).toBeVisible();
-    const timelineItems = page.getByTestId(TESTIDS['agenda-timeline-item']);
+    const timelineItems = page.getByTestId(TESTIDS['agenda-timeline-list']).getByTestId(TESTIDS['agenda-timeline-item']);
+    await expect(page.getByTestId('handoff-filter-action')).toHaveAttribute('aria-pressed', 'true');
+    await expect(timelineItems).toHaveCount(ACTION_REQUIRED_RECORDS.length);
+    for (const record of ACTION_REQUIRED_RECORDS) {
+      const user = timelineItems.getByText(record.userDisplayName, { exact: true });
+      await expect(user, `action-required fixture ${record.id}`).toHaveCount(1);
+      await expect(user).toBeVisible();
+    }
+    for (const record of COMPLETED_RECORDS) {
+      await expect(timelineItems.getByText(record.userDisplayName, { exact: true }), `completed fixture ${record.id}`).toHaveCount(0);
+    }
+
+    // Explicitly select all statuses to recover every deterministic seeded handoff.
+    const allStatuses = page.getByTestId('handoff-filter-all');
+    await allStatuses.click();
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
     await expect(timelineItems).toHaveCount(TIMELINE_RECORDS.length);
-    for (const name of TIMELINE_USERS) {
-      await expect(page.getByText(name, { exact: false }).first()).toBeVisible();
+    for (const record of TIMELINE_RECORDS) {
+      const user = timelineItems.getByText(record.userDisplayName, { exact: true });
+      await expect(user, `all-status fixture ${record.id}`).toHaveCount(1);
+      await expect(user).toBeVisible();
     }
 
     // Filter to afternoon/evening events to prove deterministic time-band seeds.
     const eveningToggle = page.getByTestId(TESTIDS['agenda-filter-evening']);
     await eveningToggle.click();
-    await expect(page.getByTestId(TESTIDS['agenda-timeline-item'])).toHaveCount(EVENING_COUNT);
+    await expect(timelineItems).toHaveCount(EVENING_COUNT);
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
 
     const morningToggle = page.getByTestId(TESTIDS['agenda-filter-morning']);
     await morningToggle.click();
-    await expect(page.getByTestId(TESTIDS['agenda-timeline-item'])).toHaveCount(MORNING_COUNT);
+    await expect(timelineItems).toHaveCount(MORNING_COUNT);
+    await expect(allStatuses).toHaveAttribute('aria-pressed', 'true');
 
-    // Return to dashboard to trigger the schedule CTA.
+    // Return to the dashboard and open the weekly schedule from its primary navigation.
+    // The dashboard header's 予定 CTA opens the monthly schedule instead.
     await page.goto(DASHBOARD_URL);
 
-    const scheduleLink = page.getByRole('link', { name: 'スケジュール' }).first();
+    const scheduleLink = page.getByRole('navigation', { name: '主要ナビゲーション' })
+      .getByRole('link', { name: '週間予定', exact: true });
     await expect(scheduleLink).toBeVisible();
+    await expect(scheduleLink).toHaveAttribute('data-testid', TESTIDS.nav.schedules);
+    await expect(scheduleLink).toHaveAttribute('href', '/schedules/week');
     await scheduleLink.click();
-    await expect(page).toHaveURL(/\/schedules\/week/);
-
     await expect(page).toHaveURL(/\/schedules\/week/);
   });
 });

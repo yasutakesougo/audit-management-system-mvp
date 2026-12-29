@@ -2,7 +2,8 @@
 import { createRepositoryFactory, defaultShouldUseDemo, type BaseFactoryOptions } from '@/lib/createRepositoryFactory';
 import { readBool, readOptionalEnv } from '@/lib/env';
 import type { UserRepository } from './domain/UserRepository';
-import { inMemoryUserRepository } from './infra/InMemoryUserRepository';
+import { InMemoryUserRepository, inMemoryUserRepository } from './infra/InMemoryUserRepository';
+import type { IUserMaster } from './types';
 import { DataProviderUserRepository } from './infra/DataProviderUserRepository';
 import { createDataProvider, resolveProvider } from '@/lib/data/createDataProvider';
 import { createSpClient, ensureConfig } from '@/lib/spClient';
@@ -49,9 +50,39 @@ export const shouldUseUserDemoRepository = (): boolean => {
   return defaultShouldUseDemo();
 };
 
+// Only the explicitly opted-in E2E fixture may override the demo instance.
+// Resolve synchronously, before any consumer calls getAll(), and do not
+// reseed existing instances on React remount/auth-token changes.
+const fixtureRepositories = new WeakMap<IUserMaster[], InMemoryUserRepository>();
+const createUserDemoRepository = (): UserRepository => {
+  if (typeof window === 'undefined' ||
+      readOptionalEnv('VITE_APP_ENV') !== 'e2e' ||
+      !readBool('VITE_E2E', false) ||
+      !readBool('VITE_SKIP_SHAREPOINT', false) ||
+      readBool('VITE_FORCE_SHAREPOINT', false)) {
+    return inMemoryUserRepository;
+  }
+  const seed = (window as Window & { __E2E_USERS_REPOSITORY_SEED__?: unknown })
+    .__E2E_USERS_REPOSITORY_SEED__;
+  if (seed === undefined) return inMemoryUserRepository;
+  if (!Array.isArray(seed) || seed.length === 0 ||
+      !seed.every((user) => user && typeof user === 'object' &&
+        Number.isSafeInteger(user.Id) && typeof user.UserID === 'string' &&
+        typeof user.FullName === 'string')) {
+    throw new Error('Invalid opted-in Users E2E fixture');
+  }
+  const rows = seed as IUserMaster[];
+  let repository = fixtureRepositories.get(rows);
+  if (!repository) {
+    repository = new InMemoryUserRepository(rows);
+    fixtureRepositories.set(rows, repository);
+  }
+  return repository;
+};
+
 const factory = createRepositoryFactory<UserRepository, UserRepositoryFactoryOptions>({
   name: 'User',
-  createDemo: () => inMemoryUserRepository,
+  createDemo: createUserDemoRepository,
   shouldUseDemo: shouldUseUserDemoRepository,
   createReal: (options) => {
     // 1. DataProvider 版を使用 (Split Write / Lazy Join 対応の本番用実装)

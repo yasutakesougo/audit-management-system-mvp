@@ -50,6 +50,8 @@ export type BootUsersOptions = {
   orgItems?: Array<Record<string, unknown>>;
   seed?: {
     usersMaster?: boolean;
+    /** Opt in only when testing the demo repository against the exact fixture. */
+    usersRepository?: boolean;
   };
   route?: string;
   autoNavigate?: boolean;
@@ -144,6 +146,18 @@ export async function bootUsersPage(page: Page, options: BootUsersOptions = {}, 
       console.log(`[app-console] ${msg.type()}: ${text}`);
     }
   });
+
+  // Opt-in data is installed before any app module/consumer runs. The
+  // distinct window field avoids races with localStorage reset init scripts.
+  if (options.seed?.usersRepository) {
+    if (!shouldSeedUsers || !Array.isArray(seededUsers) || seededUsers.length === 0) {
+      throw new Error('Users repository seed requires the Users master fixture');
+    }
+    await page.addInitScript((rows) => {
+      (window as Window & { __E2E_USERS_REPOSITORY_SEED__?: IUserMaster[] })
+        .__E2E_USERS_REPOSITORY_SEED__ = rows;
+    }, seededUsers);
+  }
 
   // 3. Navigate to root to initialize app context
   await page.goto('/', { waitUntil: 'load' });
