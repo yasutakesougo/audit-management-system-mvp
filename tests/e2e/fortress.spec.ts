@@ -9,6 +9,8 @@
 
 import { expect, test } from '@playwright/test';
 import { bootUsersPage } from './_helpers/bootUsersPage.mjs';
+import { setupPlaywrightEnv } from './_helpers/setupPlaywrightEnv';
+import { setupSharePointStubs } from './_helpers/setupSharePointStubs';
 
 test.describe('Users Fortress - Validation Error Handling', () => {
   test('gracefully handles malformed Id and UserID from SharePoint', async ({ page }, testInfo) => {
@@ -53,46 +55,98 @@ test.describe('Users Fortress - Validation Error Handling', () => {
     // Partial Failures のテレメトリーログが出力される想定
   });
 
-  test('handles missing essential fields by displaying fallback data', async ({ page }, testInfo) => {
-    // FullName が欠落しているデータ
-    const missingFieldsUsers = [
-      {
-        Id: 999,
-        UserID: 'MISSING-001',
-        FullName: undefined as unknown as string, // 必須
-        IsActive: true,
+  test('handles missing essential fields by displaying fallback data', async ({ page, baseURL }) => {
+    const origin = new URL(baseURL ?? 'http://127.0.0.1:5173');
+    expect(['localhost', '127.0.0.1']).toContain(origin.hostname);
+    // Permit only loopback fallback traffic; synthetic SharePoint requests
+    // must be fulfilled by the explicit stub rather than a live endpoint.
+    await page.route('**/*', route => {
+      const { hostname } = new URL(route.request().url());
+      return ['localhost', '127.0.0.1'].includes(hostname) ? route.fallback() : route.abort();
+    });
+    const writes: string[] = [];
+    const pageErrors: string[] = [];
+    page.on('request', request => {
+      if (/_api.*items/i.test(request.url()) && !['GET', 'OPTIONS'].includes(request.method())) {
+        writes.push(request.method());
       }
-    ];
+    });
+    page.on('pageerror', error => pageErrors.push(String(error)));
 
-    await bootUsersPage(page, {
-      route: '/users',
-      autoNavigate: true,
-      sharePoint: {
-        debug: true,
-        lists: [
-          {
-            name: 'Users_Master',
-            aliases: ['Users', 'UserDirectory', 'UserMaster'],
-            items: missingFieldsUsers as unknown as Record<string, unknown>[],
-          },
-          {
-            name: 'Org_Master',
-            items: [
-              { Id: 501, Title: '磯子区障害者地域活動ホーム', OrgCode: 'ORG-ISO', IsActive: true }
-            ],
-          }
-        ]
-      }
-    }, testInfo);
+    // Missing field value is distinct from a missing field definition.
+    const missingUser = { Id: 999, UserID: 'MISSING-001', IsActive: true, UsageStatus: '利用中' };
+    const normalUser = { Id: 7, UserID: '12345', FullName: '正常対照 花子', IsActive: true, UsageStatus: '利用中' };
+    await setupSharePointStubs(page, {
+      currentUser: { status: 200, body: { Id: 101 } },
+      fallback: { status: 200, body: { value: [] } },
+      lists: [
+        {
+          name: 'Users_Master',
+          aliases: ['Users', 'UserDirectory', 'UserMaster'],
+          items: [missingUser, normalUser],
+          fields: ['Id', 'UserID', 'FullName', 'IsActive', 'UsageStatus'].map(InternalName => ({ InternalName })),
+        },
+        {
+          name: 'Org_Master',
+          items: [{ Id: 501, Title: '合成事業所', OrgCode: 'ORG-TEST', OrgType: 'Center', Audience: 'Staff,User', IsActive: true }],
+        },
+      ],
+    });
+    // Reject even synthetic list/field mutations; record item write attempts.
+    await page.route('**/_api/web/**', route => {
+      if (['GET', 'OPTIONS'].includes(route.request().method())) return route.fallback();
+      return route.fulfill({
+        status: 403,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Fortress read-only fixture' }),
+      });
+    });
+    await setupPlaywrightEnv(page, {
+      envOverrides: {
+        VITE_FEATURE_USERS_SP: '1',
+        VITE_FEATURE_USERS_CRUD: '1',
+        VITE_DATA_PROVIDER: 'sharepoint',
+        VITE_FORCE_SHAREPOINT: '1',
+        VITE_FORCE_DEMO: '0',
+        VITE_SKIP_SHAREPOINT: '0',
+        VITE_DEMO_MODE: '0',
+        VITE_SKIP_PROVISIONING: '1',
+        VITE_SP_RESOURCE: origin.origin,
+      },
+      storageOverrides: { demo: '0', 'feature:usersCrud': '1', 'feature:forceUsersSp': '1' },
+    });
+    const usersResponse = page.waitForResponse(response =>
+      response.request().method() === 'GET' &&
+      decodeURIComponent(new URL(response.url()).pathname).endsWith("/getbytitle('Users_Master')/items"),
+    );
+    await page.goto('/users');
 
+    const response = await usersResponse;
+    expect(response.status()).toBe(200);
+    const { value } = await response.json();
+    expect(value).toHaveLength(2);
+    expect(value).toEqual(expect.arrayContaining([missingUser, normalUser]));
+    const missingRaw = value.find((row: { Id: number }) => row.Id === 999);
+    expect(missingRaw).not.toHaveProperty('FullName');
+
+    await expect(page.getByTestId('users-panel-root')).toBeVisible();
     const listTab = page.getByRole('tab', { name: /利用者一覧/i }).or(page.getByRole('button', { name: /利用者一覧/i })).first();
     await listTab.click();
 
-    // UserID は存在するので、行自体は特定可能
-    // 完全に欠落している場合、UIは table/grid を表示すべき
-    await expect(page.getByTestId('users-panel-root')).toBeVisible();
-
-    // 特定の文字列を検索
-    await expect(page.getByText('MISSING-001')).toBeVisible({ timeout: 10000 });
+    const table = page.getByTestId('users-list-table');
+    await expect(table).toBeVisible();
+    const missingRow = table.getByTestId('users-list-table-row-MISSING-001');
+    await expect(missingRow).toHaveCount(1);
+    await expect(missingRow).toBeVisible();
+    await expect(missingRow.getByRole('cell', { name: 'MISSING-001', exact: true })).toHaveCount(1);
+    // The product retains the valid identity and displays a blank name;
+    // do not invent a name or hide the row.
+    await expect(missingRow.getByRole('cell').nth(2)).toHaveText('');
+    const normalRow = table.getByTestId('users-list-table-row-12345');
+    await expect(normalRow).toHaveCount(1);
+    await expect(normalRow.getByRole('cell', { name: '12345', exact: true })).toHaveCount(1);
+    await expect(normalRow.getByRole('cell', { name: '正常対照 花子', exact: true })).toBeVisible();
+    expect(pageErrors).toEqual([]);
+    expect(writes).toEqual([]);
   });
 });
