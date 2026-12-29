@@ -8,6 +8,7 @@ import {
 } from '@/sharepoint/fields';
 import { normalizeAttendanceDays } from '../../attendance';
 import { toDomainUser } from '../../domain/userLifecycle';
+import type { UserIdentityIssue } from '../../domain/UserRepository';
 import type { IUserMaster } from '../../types';
 
 /**
@@ -19,19 +20,38 @@ import type { IUserMaster } from '../../types';
 export class UserJoiner {
   constructor() {}
 
-  public toDomain(row: UserRow, mode: UserSelectMode, mapping: Record<string, string | undefined>): IUserMaster {
+  public toDomain(
+    row: UserRow,
+    mode: UserSelectMode,
+    mapping: Record<string, string | undefined>,
+    onInvalidIdentity?: (issue: UserIdentityIssue) => void,
+  ): IUserMaster | null {
     const candidates = USERS_MASTER_CANDIDATES as unknown as Record<string, string[]>;
     const rawRecord = row as unknown as Record<string, unknown>;
     const record = washRow(rawRecord, candidates, mapping);
+
+    // Validate before coercion: a numeric UserID must never join a real string key.
+    const id = record['id'] ?? record['Id'];
+    const userId = record['userId'] ?? record['UserID'];
+    const name = record['fullName'] ?? record['FullName'];
+    const validId = typeof id === 'number' && Number.isSafeInteger(id) && id > 0;
+    if (!validId || typeof userId !== 'string' || !userId.trim()) {
+      const missing = userId == null || (typeof userId === 'string' && !userId.trim());
+      onInvalidIdentity?.({
+        name: typeof name === 'string' && name.trim() ? name : '氏名未登録',
+        reason: validId && missing ? 'missing' : 'invalid',
+      });
+      return null;
+    }
 
     const attendance = normalizeAttendanceDays(record.attendanceDays);
     const transportTo = normalizeAttendanceDays(record.transportToDays);
     const transportFrom = normalizeAttendanceDays(record.transportFromDays);
 
     const domain: IUserMaster = {
-      Id: Number(record['id'] ?? record['Id'] ?? rawRecord['Id'] ?? rawRecord['id']),
+      Id: id,
       Title: (record['title'] as string) ?? (record['Title'] as string) ?? null,
-      UserID: (record['userId'] as string) ?? (record['UserID'] as string) ?? '',
+      UserID: userId,
       FullName: (record['fullName'] as string) ?? (record['FullName'] as string) ?? '',
       Furigana: (record['furigana'] as string) ?? (record['Furigana'] as string) ?? null,
       FullNameKana: (record['fullNameKana'] as string) ?? (record['FullNameKana'] as string) ?? null,
