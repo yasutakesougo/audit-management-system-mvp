@@ -2,14 +2,14 @@
  * Users CRUD Integration Test (#342)
  *
  * 目的:
- * - Users CRUD 全体フロー（追加→一覧→編集→削除）を統合テストで自動検証
+ * - Users CRUD 全体フロー（追加→一覧→編集→契約終了）を統合テストで自動検証
  * - Issue #002 で基本回帰を確保した後、完全なライフサイクルを保証
  *
  * テストシナリオ:
  * 1. ユーザー追加（名前、UserID 自動生成）
  * 2. 一覧表示確認（追加したユーザーが存在）
  * 3. ユーザー編集（名前変更、保存確認）
- * 4. ユーザー削除（削除確認ダイアログで承認）
+ * 4. 契約終了（確認ダイアログで承認、レコードは保全）
  *
  * 前提:
  * - bootUsersPage() により環境変数、SharePointスタブ、demoユーザーがセットアップ済み
@@ -17,6 +17,7 @@
  */
 
 import { expect, test } from '@playwright/test';
+import { TESTIDS } from '../../src/testids';
 import { bootUsersPage } from './_helpers/bootUsersPage.mjs';
 
 test.describe('Users CRUD integration (full lifecycle)', () => {
@@ -27,12 +28,6 @@ test.describe('Users CRUD integration (full lifecycle)', () => {
       autoNavigate: true,
     }, testInfo);
 
-    // window.confirm をモック化（削除確認ダイアログ）
-    page.on('dialog', async (dialog) => {
-      if (dialog.type() === 'confirm') {
-        await dialog.accept();
-      }
-    });
   });
 
   test('full CRUD flow: add → list → edit → delete', async ({ page }) => {
@@ -59,69 +54,105 @@ test.describe('Users CRUD integration (full lifecycle)', () => {
     await page.waitForLoadState('networkidle');
 
     // ========================================
-    // Step 2: 一覧表示確認
+    // Step 2: 保存された新規行と採番IDを確認
     // ========================================
-    // If still on create tab, navigate to list tab
     const listButton = page.getByRole('tab', { name: /利用者一覧/i }).or(page.getByRole('button', { name: /利用者一覧を表示/i })).first();
-    const isListButtonVisible = await listButton.isVisible({ timeout: 2000 }).catch(() => false);
-    if (isListButtonVisible) {
-      await listButton.click();
-      await page.waitForLoadState('networkidle');
-    }
+    const listTable = page.getByTestId(TESTIDS['users-list-table']);
+    await expect(listTable).toBeVisible({ timeout: 10000 });
+    await expect(listButton).toBeVisible();
+    const activeFilter = page.getByTestId(TESTIDS['users-panel-filter-active']);
+    const rowByName = (name: string) =>
+      listTable.locator(`[data-testid^="${TESTIDS['users-list-table-row']}-"]`).filter({
+        has: page.getByRole('cell', { name, exact: true }),
+      });
 
-    // 追加したユーザーが一覧に存在することを確認
-    await expect(page.getByText(testUserName)).toBeVisible({ timeout: 10000 });
+    // 簡易作成は契約状態を確定しない。利用中のみでは表示されず、
+    // 全件表示への切替で実際に保存された行と採番済みIDを確認する。
+    await expect(activeFilter).toHaveClass(/MuiChip-filled/);
+    await expect(rowByName(testUserName)).toHaveCount(0);
+    await activeFilter.click();
+    await expect(activeFilter).toHaveClass(/MuiChip-outlined/);
+    const userRow = rowByName(testUserName);
+    await expect(userRow).toHaveCount(1);
+    await expect(userRow).toBeVisible();
+    await expect(userRow.getByText('状態未確定', { exact: true })).toBeVisible();
+    const userIdCell = userRow.getByRole('cell', { name: /^LOCAL-U-\d+$/ });
+    await expect(userIdCell).toHaveCount(1);
+    const userId = (await userIdCell.innerText()).trim();
+    const sameUserRow = listTable.getByTestId(`${TESTIDS['users-list-table-row']}-${userId}`);
+    await expect(sameUserRow).toHaveCount(1);
+    await expect(sameUserRow.getByRole('cell', { name: testUserName, exact: true })).toBeVisible();
+
+    // Refresh reads back the repository, rather than relying on optimistic UI.
+    await page.getByRole('button', { name: '更新', exact: true }).click();
+    await expect(page.getByRole('button', { name: '更新', exact: true })).toBeEnabled();
+    await expect(sameUserRow.getByRole('cell', { name: testUserName, exact: true })).toBeVisible();
 
     // ========================================
-    // Step 3: ユーザー編集
+    // Step 3: 同じ利用者を編集し利用状態を明示
     // ========================================
-    const userRow = page.locator('tr', { has: page.getByText(testUserName) });
-    const editButton = userRow.getByRole('button', { name: /編集/i });
+    const editButton = sameUserRow.getByRole('button', { name: '編集', exact: true });
     await expect(editButton).toBeVisible({ timeout: 5000 });
     await editButton.click();
 
-    // 編集ダイアログが開くまで待機
-    const editDialog = page.locator('[role="dialog"]').filter({ hasText: /利用者情報編集/i });
+    const editDialog = page.getByRole('dialog').filter({ hasText: /利用者情報編集/i });
     await expect(editDialog).toBeVisible({ timeout: 5000 });
 
-    // 名前フィールドを編集（exact match to avoid ambiguity with カタカナ氏名）
     const editNameInput = editDialog.getByRole('textbox', { name: '氏名', exact: true });
-    await expect(editNameInput).toBeVisible({ timeout: 5000 });
-    await editNameInput.clear();
+    await expect(editNameInput).toHaveValue(testUserName);
     await editNameInput.fill(editedUserName);
 
-    // ふりがなも必須なので入力
     const editFuriganaInput = editDialog.getByRole('textbox', { name: 'ふりがな', exact: true });
     await expect(editFuriganaInput).toBeVisible({ timeout: 5000 });
     await editFuriganaInput.fill('とうごうてすとたろう');
 
-    // 保存ボタンをクリック
-    const saveButton = editDialog.getByRole('button', { name: /保存|更新/i });
-    await expect(saveButton).toBeVisible({ timeout: 5000 });
+    const usageStatus = editDialog.getByLabel('利用ステータス', { exact: true });
+    await usageStatus.selectOption({ label: '利用中' });
+    await expect(usageStatus).toHaveValue('利用中');
+
+    const saveButton = editDialog.getByRole('button', { name: '保存', exact: true });
+    await expect(saveButton).toBeEnabled();
     await saveButton.click();
-
-    // ダイアログが閉じるまで待機（dialog 閉鎖が保存完了を意味する）
     await expect(editDialog).not.toBeVisible({ timeout: 10000 });
-    await page.waitForLoadState('networkidle');
+    await expect(sameUserRow.getByRole('cell', { name: editedUserName, exact: true })).toBeVisible();
+    await expect(sameUserRow.getByRole('cell', { name: userId, exact: true })).toBeVisible();
+    await expect(sameUserRow.getByText('利用中', { exact: true })).toBeVisible();
+    await expect(rowByName(testUserName)).toHaveCount(0);
 
-    // 保存完了の証拠：テーブルに編集後の名前が出現することを確認
-    const editedUserRow = page.locator('tr', { has: page.getByText(editedUserName) });
-    await expect(editedUserRow).toBeVisible({ timeout: 10000 });
+    // 利用中を確定した同じ利用者は利用中のみの一覧にも表示される。
+    await expect(activeFilter).toHaveClass(/MuiChip-outlined/);
+    await activeFilter.click();
+    await expect(activeFilter).toHaveClass(/MuiChip-filled/);
+    await expect(sameUserRow.getByRole('cell', { name: editedUserName, exact: true })).toBeVisible();
 
     // ========================================
-    // Step 4: ユーザー削除
+    // Step 4: 契約終了、削除されず履歴が残ることを確認
     // ========================================
-    const updatedUserRow = page.locator('tr', { has: page.getByText(editedUserName) });
-    const deleteButton = updatedUserRow.getByRole('button', { name: /削除/i });
-    await expect(deleteButton).toBeVisible({ timeout: 5000 });
-    await deleteButton.click();
+    const terminateButton = sameUserRow.getByRole('button', { name: '契約終了', exact: true });
+    await expect(terminateButton).toBeEnabled();
+    await terminateButton.click();
+    const terminateDialog = page.getByRole('dialog', { name: '契約終了', exact: true });
+    await expect(terminateDialog).toBeVisible();
+    await expect(terminateDialog.getByText(editedUserName, { exact: false })).toBeVisible();
+    await expect(terminateDialog.getByText(/利用者データは削除されません/)).toBeVisible();
+    await terminateDialog.getByRole('button', { name: '契約終了にする', exact: true }).click();
+    await expect(terminateDialog).not.toBeVisible({ timeout: 10000 });
+    await expect(sameUserRow).toHaveCount(0);
 
-    // 削除確認ダイアログが処理されるまで待機
-    await page.waitForLoadState('networkidle');
-    await page.waitForTimeout(500);
-
-    // 削除後、ユーザーが一覧から消えることを確認
-    await expect(page.getByText(editedUserName)).not.toBeVisible({ timeout: 10000 });
+    await activeFilter.click();
+    await expect(activeFilter).toHaveClass(/MuiChip-outlined/);
+    await expect(sameUserRow).toHaveCount(1);
+    await expect(sameUserRow.getByRole('cell', { name: editedUserName, exact: true })).toBeVisible();
+    await expect(sameUserRow.getByRole('cell', { name: userId, exact: true })).toBeVisible();
+    await expect(sameUserRow.getByText('終了', { exact: true })).toBeVisible();
+    await expect(sameUserRow.getByRole('button', { name: '編集', exact: true })).toBeDisabled();
+    await expect(sameUserRow.getByRole('button', { name: '契約終了', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: '更新', exact: true }).click();
+    await expect(page.getByRole('button', { name: '更新', exact: true })).toBeEnabled();
+    await expect(sameUserRow.getByText('終了', { exact: true })).toBeVisible();
+    await activeFilter.click();
+    await expect(activeFilter).toHaveClass(/MuiChip-filled/);
+    await expect(sameUserRow).toHaveCount(0);
   });
 
   test.skip('edit cancellation does not persist changes', async ({ page }) => {
