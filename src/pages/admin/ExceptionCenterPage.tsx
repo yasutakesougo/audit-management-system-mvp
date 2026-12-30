@@ -5,8 +5,9 @@
  * 個人の「今やること」を超えて、施設全体の支援不備・リスク放置・計画乖離を横断的に監視する。
  */
 import React from 'react';
-import { Box, Container, Stack, Typography, Paper, Chip } from '@mui/material';
+import { Box, Container, Stack, Typography, Paper, Chip, Alert, Button } from '@mui/material';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
+import { useMissingDriverObservation } from '@/features/exceptions/hooks/useMissingDriverObservation';
 import { useExceptionCenterOrchestrator } from '../../features/exceptions/hooks/useExceptionCenterOrchestrator';
 import { ExceptionTable } from '@/features/exceptions/components/ExceptionTable';
 import type { ExceptionSeverity } from '@/features/exceptions/domain/exceptionLogic';
@@ -47,6 +48,9 @@ export const ExceptionCenterPage: React.FC = () => {
     correctiveSuggestions: suggestions,
     correctiveStates: suggestionStates,
   });
+  // Planned missing-driver warnings are display-only. Do not feed the existing evaluation/dispatcher.
+  const transport = useMissingDriverObservation();
+  const displayItems = React.useMemo(() => [...items, ...transport.items], [items, transport.items]);
   const { activeEscalations } = useEscalationEvaluation(evaluationItems, summary);
   const dismissSuggestion = useSuggestionStateStore((s) => s.dismiss);
   const snoozeSuggestion = useSuggestionStateStore((s) => s.snooze);
@@ -182,7 +186,7 @@ export const ExceptionCenterPage: React.FC = () => {
                 title="未解消例外 合計" 
                 value={summary.totalCount} 
                 color="primary"
-                description="現在検知されている全例外数"
+                description="評価対象のみ（送迎配車の表示専用警告は別表示）"
               />
               <StatCard 
                 title="致命的例外 (Critical)" 
@@ -254,8 +258,15 @@ export const ExceptionCenterPage: React.FC = () => {
 
               {/* Detailed Exception Table */}
               <Paper variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                <Alert data-testid="missing-driver-observation" sx={{ mb: 2 }} severity={transport.status === 'ready' ? 'info' : 'warning'}
+                  action={<Button onClick={transport.refresh} color="inherit" size="small">再取得</Button>}>
+                  送迎配車（{transport.mode === 'fixture' ? 'デモ・' : ''}表示専用、自動通知対象外）：
+                  {transport.status === 'loading' ? '確認中' : transport.status === 'ready'
+                    ? `運転者未設定の送迎 ${transport.items.filter(item => item.parentId).length}件（予定の観測時点）`
+                    : '確認できません。未確認のため、警告なしとは判断できません。'}
+                </Alert>
                 <ExceptionTable 
-                  items={items} 
+                  items={displayItems}
                   title="全例外詳細（横断表示）"
                   suggestionActions={{
                     onDismiss: handleDismiss,

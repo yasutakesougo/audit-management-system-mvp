@@ -193,6 +193,8 @@ export type ListItemsOptions = {
   expand?: string;
   top?: number;
   pageCap?: number;
+  /** Read-only observation: reject incomplete paging or projection fallback. */
+  requireComplete?: boolean;
   signal?: AbortSignal;
   /** ドリフトやゾンビ列が原因で 400 エラーが発生し、フィールドが除外された際の通知 */
   onFieldRemoved?: (fieldName: string, status: number, errorMsg: string) => void;

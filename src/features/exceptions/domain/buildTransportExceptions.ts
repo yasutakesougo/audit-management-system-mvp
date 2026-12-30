@@ -103,6 +103,8 @@ export type BuildTransportExceptionsOptions = {
   today: string;
   details?: TransportDetails;
   missingDriverUsers?: MissingDriverDetail[];
+  /** Complete display-only observation; legacy alert enrichment remains bounded. */
+  includeAllMissingDriverUsers?: boolean;
   userNames?: UserNameMap;
   assignmentConflictEvents?: AssignmentConflictEvent[];
 };
@@ -193,8 +195,7 @@ export function buildTransportExceptions(
     }
 
     if (alert.id === 'transport-missing-driver-assignment') {
-      const missingSlice = missingDriverUsers.slice(0, MAX_PER_USER);
-      for (const missing of missingSlice) {
+      for (const missing of opts.includeAllMissingDriverUsers ? missingDriverUsers : missingDriverUsers.slice(0, MAX_PER_USER)) {
         const name = missing.userName ?? resolveName(missing.userCode, userNames);
         items.push({
           id: `transport-missing-driver-${missing.userCode}-${missing.direction}-${today}`,

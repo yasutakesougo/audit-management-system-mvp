@@ -61,3 +61,17 @@ describe('getListFieldInternalNames cache', () => {
     expect(second.has('InjectedByCaller')).toBe(false);
   });
 });
+
+describe('complete observation field schema opt-in', () => {
+  it('bypasses legacy cache and rejects a partial field schema', async () => {
+    const fetch = vi.fn(async () => fieldsResponse());
+    await getListFieldInternalNames(fetch, baseUrl, 'StrictSchedules');
+    fetch.mockResolvedValueOnce(new Response(JSON.stringify({ value: [{ InternalName: 'Title' }], '@odata.nextLink': 'next' })));
+    await expect(getListFieldInternalNames(fetch, baseUrl, 'StrictSchedules', { requireComplete: true })).rejects.toThrow(/incomplete/i);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+  it.each([{ value: [], nextLink: false }, {}, { value: [{ InternalName: 'Title' }, { InternalName: 'Title' }] }])('rejects unverifiable schema %j', async body => {
+    const fetch = vi.fn(async () => new Response(JSON.stringify(body)));
+    await expect(getListFieldInternalNames(fetch, baseUrl, 'StrictSchedules', { requireComplete: true })).rejects.toThrow(/schema/i);
+  });
+});

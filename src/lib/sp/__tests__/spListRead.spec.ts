@@ -238,3 +238,49 @@ describe('listItems - Multi-stage Granular Fallback', () => {
     expect(spFetch).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('complete observation read opt-in', () => {
+  it('rejects partial result at the page cap', async () => {
+    const fetch = vi.fn<SpFetchFn>().mockResolvedValueOnce(new Response(JSON.stringify({ value: [{ Id: 1 }], nextLink: "/lists/getbytitle('Schedules')/items?$skiptoken=2" })));
+    await expect(listItems(fetch, p => p, 'Schedules', { pageCap: 1, requireComplete: true })).rejects.toThrow(/incomplete/i);
+  });
+  it.each([{}, false, '', 42])('rejects malformed continuation %j', async nextLink => {
+    const fetch = vi.fn<SpFetchFn>().mockResolvedValueOnce(new Response(JSON.stringify({ value: [], nextLink })));
+    await expect(listItems(fetch, p => p, 'Schedules', { requireComplete: true })).rejects.toThrow(/continuation/i);
+  });
+  it('rejects projection downgrade rather than fetch minimal columns', async () => {
+    const fetch = vi.fn<SpFetchFn>().mockRejectedValueOnce({ status: 400, message: "The field 'AssignedStaffId' does not exist." });
+    await expect(listItems(fetch, p => p, 'Schedules', { select: ['Id', 'Title', 'AssignedStaffId'], requireComplete: true })).rejects.toMatchObject({ status: 400 });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('complete observation pagination binding', () => {
+  it.each(['filter', 'projection', 'omitted'])('rejects same-list continuation with %s change', async kind => {
+    const fetch = vi.fn<SpFetchFn>().mockImplementation(async path => {
+      const [base, query] = path.split('?');
+      const params = new URLSearchParams(query);
+      if (kind === 'filter') params.set('$filter', 'Date eq 2');
+      else if (kind === 'projection') params.set('$select', 'Id');
+      else params.delete('$filter');
+      params.set('$skiptoken', '2');
+      return new Response(JSON.stringify({ value: [{ Id: 1 }], nextLink: `${base}?${params}` }));
+    });
+    await expect(listItems(fetch, p => p, 'Schedules', { select: ['Id','Title'], filter: 'Date eq 1', requireComplete: true })).rejects.toThrow(/continuation/i);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it('reads a bound continuation with unchanged parameters', async () => {
+    const fetch = vi.fn<SpFetchFn>().mockImplementation(async path => {
+      const [base, query] = path.split('?');
+      const params = new URLSearchParams(query);
+      if (params.has('$skiptoken')) return new Response(JSON.stringify({ value: [{ Id: 2 }] }));
+      params.set('$skiptoken','2');
+      return new Response(JSON.stringify({ value: [{ Id: 1 }], nextLink: `${base}?${params}` }));
+    });
+    await expect(listItems(fetch, p => p, 'Schedules', { select: ['Id','Title'], filter: 'Date eq 1', requireComplete: true })).resolves.toEqual([{ Id: 1 }, { Id: 2 }]);
+  });
+  it('rejects a full page without continuation', async () => {
+    const fetch = vi.fn<SpFetchFn>().mockResolvedValueOnce(new Response(JSON.stringify({ value: [{ Id: 1 }, { Id: 2 }] })));
+    await expect(listItems(fetch, p => p, 'Schedules', { top: 2, requireComplete: true })).rejects.toThrow(/incomplete/i);
+  });
+});
