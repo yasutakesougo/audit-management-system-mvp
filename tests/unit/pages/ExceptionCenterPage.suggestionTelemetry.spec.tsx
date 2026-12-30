@@ -134,6 +134,13 @@ vi.mock('../../../src/features/exceptions/hooks/useDailyRecordExceptions', () =>
   })),
 }));
 
+// Display-only transport observation is separately exercised below; do not mount data reads in telemetry tests.
+let mockTransportItems: ExceptionItem[] = [];
+vi.mock('../../../src/features/exceptions', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/features/exceptions')>(),
+  useMissingDriverObservation: () => ({ items: mockTransportItems, status: 'ready', mode: 'fixture', refresh: vi.fn() }),
+}));
+
 vi.mock('../../../src/features/exceptions/hooks/useTransportExceptions', () => ({
   useTransportExceptions: vi.fn(() => ({
     items: [],
@@ -195,10 +202,25 @@ describe('ExceptionCenterPage suggestion telemetry', () => {
     mockCorrectiveItems = defaultCorrectiveItems;
     mockHandoffItems = defaultHandoffItems;
     mockDailyRecordItems = defaultDailyRecordItems;
+    mockTransportItems = [];
   });
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('shows planned missing-driver parent/child without changing evaluation or notifications', async () => {
+    mockDailyRecordItems = [];
+    mockHandoffItems = [];
+    mockCorrectiveItems = [];
+    const base = { category: 'transport-alert' as const, severity: 'high' as const, title: '運転者未設定', description: '確認', targetDate: '2026-03-21', updatedAt: '2026-03-21T00:00:00Z' };
+    mockTransportItems = [{ ...base, id: 'warning-parent' }, { ...base, id: 'warning-child', parentId: 'warning-parent', targetUserId: 'U-002', actionPath: '/today?highlight=U-002&direction=to' }];
+    await act(async () => { renderWithProviders(<ExceptionCenterPage />); });
+    expect(vi.mocked(ExceptionTable).mock.lastCall?.[0].items).toEqual(expect.arrayContaining(mockTransportItems));
+    expect(within(screen.getByText('未解消例外 合計').parentElement as HTMLElement).getByText('0')).toBeInTheDocument();
+    expect(screen.getByTestId('missing-driver-observation')).toHaveTextContent('運転者未設定の送迎 1件');
+    expect(mockUseNotificationDispatcher).toHaveBeenLastCalledWith([]);
+    expect(mockRecordSuggestionTelemetry).not.toHaveBeenCalled();
   });
 
   it('ExceptionTable からの CTA/dismiss/snooze callback で telemetry を送る', async () => {

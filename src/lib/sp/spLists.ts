@@ -183,8 +183,8 @@ export function createListOperations(
     return _fetchExistingFields(spFetch, listTitle);
   }
 
-  function getListFieldInternalNames(listTitle: string) {
-    return _getListFieldInternalNames(spFetch, baseUrl, listTitle);
+  function getListFieldInternalNames(listTitle: string, options?: { requireComplete?: boolean; signal?: AbortSignal }) {
+    return _getListFieldInternalNames(spFetch, baseUrl, listTitle, options);
   }
 
   function addFieldToList(listTitle: string, field: SpFieldDef) {

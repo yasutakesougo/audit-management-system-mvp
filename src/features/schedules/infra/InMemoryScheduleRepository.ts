@@ -371,15 +371,20 @@ const resolveSeedForScenario = (scenario: string | null): ScheduleItem[] | null 
  * Resolve E2E fixtures from localStorage
  * E2E tests can inject fixtures via localStorage.setItem('e2e:schedules.v1', JSON.stringify([...]))
  */
-const resolveE2eSchedules = (): ScheduleItem[] | null => {
+const resolveE2eSchedules = (strict = false): ScheduleItem[] | null => {
   if (typeof window === 'undefined') return null;
   try {
     const raw = window.localStorage.getItem('e2e:schedules.v1');
-    if (!raw) return null;
+    if (raw === null) return null;
+    if (raw === '' && !strict) return null;
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return null;
+    if (!Array.isArray(parsed)) {
+      if (strict) throw new Error('Invalid demo schedule observation');
+      return null;
+    }
     return parsed as ScheduleItem[];
   } catch (error) {
+    if (strict) throw error;
     if (getAppConfig().isDev) console.warn('[InMemoryScheduleRepository] E2E fixtures parse error:', error);
     return null;
   }
@@ -432,6 +437,14 @@ export class InMemoryScheduleRepository implements ScheduleRepository {
     return this.items
       .filter((item) => withinRange(item, range))
       .map((item) => ({ ...item })); // Return shallow copies
+  }
+
+  /** Read-only observation: malformed synthetic fixtures must not fall back to demo defaults. */
+  async listForTransportObservation(params: ScheduleRepositoryListParams): Promise<ScheduleItem[]> {
+    params.signal?.throwIfAborted();
+    const source = resolveE2eSchedules(true) ?? this.items;
+    // Retain malformed dates for the observer to reject instead of silently filtering them out.
+    return source.filter(item => item == null || typeof item !== 'object' || withinRange(item, params.range));
   }
 
   /**

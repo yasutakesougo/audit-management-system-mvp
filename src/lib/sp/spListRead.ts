@@ -95,7 +95,7 @@ export async function listItems<TRow = JsonRecord>(
   listIdentifier: string,
   options: ListItemsOptions = {},
 ): Promise<TRow[]> {
-  const { pageCap, signal } = options;
+  const { pageCap, signal, requireComplete } = options;
   
   // 1. Evaluate Query Risk
   const evaluation = evaluateQueryRisk({
@@ -114,6 +114,10 @@ export async function listItems<TRow = JsonRecord>(
   });
 
   const sanitized = guardResult.sanitized;
+  if (requireComplete && (
+    (options.select && (options.select.length !== sanitized.select?.length || options.select.some(field => !sanitized.select?.includes(field)))) ||
+    (options.filter && options.filter !== sanitized.filter)
+  )) throw new Error('Complete observation projection or filter changed');
   const telemetryPayload = beginSpQueryTelemetry(sanitized, guardResult.riskLevel, guardResult.warningCodes);
 
   const params = new URLSearchParams();
@@ -171,7 +175,7 @@ export async function listItems<TRow = JsonRecord>(
 
           // Once pagination has started, never retry a failed continuation with a
           // different projection: returning the first page would be a partial result.
-          if (pages > 0) {
+          if (requireComplete || pages > 0) {
             throw error;
           }
 
@@ -266,6 +270,12 @@ export async function listItems<TRow = JsonRecord>(
       rows.push(...batch);
       pages += 1;
 
+      if (requireComplete) {
+        const links = [payload['@odata.nextLink'], payload['odata.nextLink'], payload.nextLink].filter(value => value != null);
+        if (links.some(value => typeof value !== 'string' || value.trim() === '') || new Set(links).size > 1) {
+          throw new Error('Invalid SharePoint continuation metadata');
+        }
+      }
       const nextLinkRaw =
         typeof payload['@odata.nextLink'] === 'string'
           ? payload['@odata.nextLink']
@@ -275,6 +285,7 @@ export async function listItems<TRow = JsonRecord>(
               ? payload.nextLink
               : null;
       if (!nextLinkRaw) {
+        if (requireComplete && batch.length >= (sanitized.top ?? 200)) throw new Error('Incomplete SharePoint observation: full page without continuation');
         nextPath = null;
         continue;
       }
@@ -282,8 +293,20 @@ export async function listItems<TRow = JsonRecord>(
       if (/^https?:\/\//i.test(normalizedNextPath)) {
         throw new Error('SharePoint list pagination link resolved outside the configured SharePoint origin');
       }
+      if (requireComplete) {
+        const [path, query] = normalizedNextPath.split('?');
+        const continuation = new URLSearchParams(query);
+        // Do not accept a same-list continuation that changes or omits the original query.
+        // A provider that supplies only a token is UNKNOWN, not a clean observation.
+        if (path !== initialPath.split('?')[0] || normalizedNextPath.includes('#') ||
+          [...params.keys()].some(key => JSON.stringify(params.getAll(key)) !== JSON.stringify(continuation.getAll(key))) ||
+          [...continuation.keys()].some(key => !params.has(key) && key !== '$skiptoken' && key !== '$skip')) {
+          throw new Error('Incomplete SharePoint observation: continuation differs from the requested query');
+        }
+      }
       nextPath = normalizedNextPath;
     }
+    if (requireComplete && nextPath) throw new Error('Incomplete SharePoint observation: page cap reached');
   } catch (err) {
     finalError = err;
     throw err;

@@ -73,3 +73,4 @@ export type {
 } from './infra/assignmentSaveReport';
 export { mapSpRowToSchedule } from './data/spRowSchema';
 export type { SpScheduleRow } from './data/spRowSchema';
+export { readTransportObservationSchedules } from './infra/readTransportObservationSchedules';

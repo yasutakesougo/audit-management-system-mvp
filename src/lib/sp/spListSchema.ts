@@ -215,7 +215,25 @@ export async function getListFieldInternalNames(
   spFetch: SpFetchFn,
   baseUrl: string,
   listTitle: string,
+  options: { requireComplete?: boolean; signal?: AbortSignal } = {},
 ): Promise<Set<string>> {
+  if (options.requireComplete) {
+    // A legacy cached or paginated schema cannot prove unique column selection.
+    const res = await spFetch(`${resolveListPath(listTitle)}/fields?$select=InternalName&$top=500`, { signal: options.signal });
+    if (!res.ok) throw new Error('Incomplete SharePoint field schema');
+    const body = await res.json() as Record<string, unknown> | null;
+    if (!body || !Array.isArray(body.value) || body.value.length >= 500 ||
+      ['@odata.nextLink', 'odata.nextLink', 'nextLink'].some(key => body[key] != null)) {
+      throw new Error('Incomplete SharePoint field schema');
+    }
+    const names = new Set<string>();
+    for (const field of body.value) {
+      if (typeof field?.InternalName !== 'string' || !field.InternalName || names.has(field.InternalName)) throw new Error('Invalid SharePoint field schema');
+      names.add(field.InternalName);
+    }
+    options.signal?.throwIfAborted();
+    return names;
+  }
   const debug = isDebugFlag(readEnv('VITE_AUDIT_DEBUG', ''));
   const siteUrl = baseUrl;
   const cacheKey = makeFieldsCacheKey(siteUrl, listTitle);

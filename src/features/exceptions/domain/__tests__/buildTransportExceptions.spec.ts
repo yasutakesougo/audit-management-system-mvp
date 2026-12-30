@@ -120,3 +120,11 @@ describe('buildTransportExceptions', () => {
     });
   });
 });
+
+describe('missing driver display coverage', () => {
+  it('retains every child for a complete read-only observation', () => {
+    const missingDriverUsers = Array.from({ length: 7 }, (_, i) => ({ userCode: `U-${i}`, direction: 'to' as const, vehicleId: '車両2' }));
+    const items = buildTransportExceptions({ today: '2026-12-30', alerts: [{ id: 'transport-missing-driver-assignment', severity: 'warning', label: '運転者未設定の配車', message: '7件', value: 7, threshold: 0 }], missingDriverUsers, includeAllMissingDriverUsers: true });
+    expect(items).toHaveLength(8);
+  });
+});
