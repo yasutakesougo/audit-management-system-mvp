@@ -74,3 +74,4 @@ export type {
 export { mapSpRowToSchedule } from './data/spRowSchema';
 export type { SpScheduleRow } from './data/spRowSchema';
 export { readTransportObservationSchedules } from './infra/readTransportObservationSchedules';
+export { readIrcPlannedSchedules, type IrcPlannedSchedule } from './infra/readIrcPlannedSchedules';

@@ -1,0 +1,26 @@
+# IRC 閲覧専用 V0: 旧契約と受入条件
+
+Human approved the V0 scope: admin existing route and SchedulesGate, one JST day, active Staff_Master lanes, org-visible planned Schedules only, read-only, distinct loading/complete-zero/unknown. The canonical fixture schema is `Id/StaffID/FullName/IsActive` and `Id/Title/EventDate/EndDate/AssignedStaffId/Status/Visibility` (SSOT list/title configuration). No alias inference, fallback empty result, synthetic business warnings or actual data. Missing/incomplete/contradictory data is unknown, not zero. Staff remains visible if plan reading fails. Unknown staff prevents any plan display.
+
+## Superseded or preserved tests
+
+Old `integrated-resource-calendar.spec.ts` assertions required actualized locked event drag prevention, editable plan movement, warning icon for >8h, and a page/calendar smoke check; several relied on conditional skips when fixture events did not exist. The accepted V0 contract intentionally supersedes Actual, CRUD/drag, warnings and mock updates. The new explicit canonical fixtures preserve the page/calendar assertion, require exact staff/plan IDs, prohibit all plan movement and mutations, require no actual/bogus warning display even for a 9.5h plan, and check different browser timezone, date change, private response rejection and staff failure. No skip-based substitute.
+
+Old `tests/smoke/integrated-resource-calendar.spec.tsx` asserted PvsA/Sprint 3 mock notices and unprovided mock events; the new smoke contract checks the V0 title, read-only disclosure, explicit synthetic staff/plans, no edit callbacks, and types. The formerly documented 5-second mock Actual update is intentionally not a V0 requirement. Existing pure edit decision-helper tests remain as compatibility contracts; these functions are no longer on the page's runtime path.
+
+`irc-reliability.spec.ts` keeps its exact test identity, two named staff lane checks, an initial known-zero plan read, and explicit plan GET 500 preserving the lanes; it additionally asserts unknown rather than zero and no writes.
+
+## Data and time
+
+Staff and schedules use existing authenticated strict GET-only helpers, complete schema/projection and bounded pagination, no provisioning. Explicit org + Planned filtering and strict returned values prevent visibility expansion even for admin; out-of-contract/private responses fail closed without title display. Unmatched or ambiguous staff IDs, missing assignment, invalid timestamps, incomplete schema/pages fail closed. UTC instant bounds `[JST day start, day end)` are used for overlap and clipping. The presentation-only FullCalendar UTC axis receives converted JST wall-clock values and is explicitly marked JST, avoiding browser-zone dependence. Nothing is written back. Real SharePoint schema/permissions remain unproven; fixture checks do not authorize operational use.
+
+The former smoke suite's mock data, Sprint 3 banner and PvsA status indicator assertions are superseded by the approved read-only V0. Shell, title, calendar, type imports persist; the replacement tests check explicit synthetic provenance, exact staff/plan data, disabled mutation callbacks, and incomplete observation with preserved staff lanes.
+
+## Identity and generation (P1)
+Staff uses the configured Staff master name/GUID, including the existing guid: notation; no configured list failure falls back to the default. Malformed GUID/path input or contradictory GUIDs fail before any row read. If both title and GUID are explicitly configured, read-only metadata must confirm both refer to the same GUID before querying it. Each observation is bound to a distinct client, day, mode, endpoint and list-configuration generation. The old generation is hidden synchronously on render and aborted; stale async callbacks cannot restore it even after A→B→A. A changed endpoint on the same captured client is UNKNOWN until a new client is provided. Real service configuration is not proven by these fixtures.
+
+## P1: fixture capability versus operational authority
+
+The real IRC observation path remains HOLD: the existing admin routing and SchedulesGate are retained, but the page does not create or use a real SharePoint client. No synthetic flag, URL, provider name or assumed actor is proof of an operational principal/resource/list. Operational read access needs separate verified identity and permission evidence and Human authorization.
+
+The browser fixture uses a dedicated read-only client only when compiled E2E/MSAL-mock/skip-login/synthetic-resource settings, runtime fixture marker and exact loopback page origin/path all agree. It never forwards authorization/cookies, follows redirects or arbitrary continuation URLs, invokes real SP or sends writes. Only two synthetic canonical list schema GETs and two canonical item GETs are permitted; the Playwright route returns marked JSON and verifies every actual intercepted/fulfilled request, expected 500 responses, exact counts and zero legacy IRC reads/mutations. The state machine's injected fixture client remains usable only for explicit unit-test mode. The prior seven E2E identities and their V0 display/failure assertions are retained; the former no-request false-positive failure case now requires a real stub GET/500 before unknown is accepted.

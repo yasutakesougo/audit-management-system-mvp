@@ -1,77 +1,25 @@
 import { expect, test } from '@playwright/test';
-import { setupPlaywrightEnv } from './_helpers/setupPlaywrightEnv';
-import { setupSharePointStubs } from './_helpers/setupSharePointStubs';
+import { isIrcPlanItems, setupIrcV0Fixture } from './_helpers/setupIrcV0Fixture';
 
-/**
- * IRC Reliability E2E
- *
- * Verifies that "Lanes" (Resources) remain constant and visible even if event data
- * fails to load, and that the unified error snackbar appears correctly.
- */
+/** Canonical IRC V0: verified active lanes remain visible when plan GET fails. */
 test.describe('Integrated Resource Calendar Reliability', () => {
-  const MOCK_STAFF = [
-    { Id: 1, StaffID: 'STF001', StaffName: '田中 太郎', Role: '正社員' },
-    { Id: 2, StaffID: 'STF002', StaffName: '鈴木 花子', Role: '契約社員' },
-  ];
-
-  test.beforeEach(async ({ page }) => {
-    // 1. Setup shared environment and force SharePoint client activation
-    await setupPlaywrightEnv(page, {
-      envOverrides: {
-        VITE_FORCE_SHAREPOINT: '1',
-        VITE_SKIP_SHAREPOINT: '0',
-      }
-    });
-
-    // 2. Setup SharePoint stubs
-    await setupSharePointStubs(page, {
-      lists: [
-        { name: 'Staff_Master', items: MOCK_STAFF },
-        { name: 'Schedules_Master', aliases: ['ScheduleEvents'], items: [] },
-      ],
-    });
-
-    page.on('console', (msg) => {
-      if (msg.type() === 'log' || msg.type() === 'error' || msg.type() === 'warning') {
-        console.log(`[BROWSER] ${msg.text()}`);
-      }
-    });
-  });
-
   test('Seed Constant Display: lanes remain visible during event fetch failure', async ({ page }) => {
-    // 1. Initial success load
+    const fixture = await setupIrcV0Fixture(page, []);
     await page.goto('/admin/integrated-resource-calendar');
-
-    // Wait for calendar lanes to be rendered
     await expect(page.getByText('田中 太郎')).toBeVisible({ timeout: 10000 });
     await expect(page.getByText('鈴木 花子')).toBeVisible();
-
-    // 2. Mock network failure for events specifically
-    // We only intercept the schedules list so other requests (like Staff_Master)
-    // fall through to the SharePoint stubs.
-    let failEvents = false;
-
-    await page.route(url => url.href.includes('getbytitle(\'Schedules_Master\')/items') || url.href.includes('getbytitle(\'ScheduleEvents\')/items'), (route) => {
-      if (failEvents) {
-        console.log(`[TEST] Simulated Failure for: ${route.request().url()}`);
-        route.fulfill({
-            status: 500,
-            contentType: 'application/json',
-            body: JSON.stringify({ error: { message: { value: 'Simulation Error' } } })
-        });
-      } else {
-        route.continue();
-      }
-    });
-
-    failEvents = true;
+    await expect(page.getByTestId('irc-staff-state')).toHaveText('スタッフ 2件（取得完了）');
+    await expect(page.getByTestId('irc-plan-state')).toHaveText('公開計画 0件（取得完了）');
+    await fixture.verifyReads();
+    fixture.setPlanFault('error');
     await page.reload();
-
-    // VERIFY: Lanes are STILL VISIBLE because resources were successfully fetched from stubs
     await expect(page.getByText('田中 太郎')).toBeVisible({ timeout: 15000 });
     await expect(page.getByText('鈴木 花子')).toBeVisible();
-
-    // VERIFY: Unified Error Alert appears
-    await expect(page.getByText('データの読み込みに失敗しました')).toBeVisible({ timeout: 10000 });
+    await expect(page.getByTestId('irc-error-alert')).toContainText('データの読み込みに失敗しました', { timeout: 10000 });
+    await expect(page.getByTestId('irc-plan-state')).toHaveText('予定取得未完了（件数未確認）');
+    await fixture.verifyReads(2,{plan:1});
+    expect(fixture.receipts.filter(r=>r.kind==='plan-items' && r.status===500)).toHaveLength(1);
+    expect(fixture.reads.some(url => isIrcPlanItems(new URL(url)))).toBe(true);
+    expect(fixture.writes).toEqual([]);
   });
 });
