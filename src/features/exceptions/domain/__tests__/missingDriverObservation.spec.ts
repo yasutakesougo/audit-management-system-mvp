@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { observeMissingDriver } from '../missingDriverObservation';
-import type { TransportLogEntry } from '@/features/today/transport/transportStatusLogic';
+import type { ObservationTransportLog } from '../missingDriverObservation';
+import { inferTransportDirections, isTransportScheduleRow, jstCalendarDateKey } from '@/features/today';
+const classification = { inferTransportDirections, isTransportScheduleRow, jstCalendarDateKey };
 
 const today = '2026-12-30';
 const observedAt = '2026-12-30T01:00:00.000Z';
@@ -9,7 +11,7 @@ const row = (userId = 'U-002', overrides: Record<string, unknown> = {}) => ({
   start: `${today}T08:30:00+09:00`, end: `${today}T09:00:00+09:00`,
   vehicleId: '車両2', status: 'Planned', ...overrides,
 });
-const observe = (rows: unknown, logs: TransportLogEntry[] = []) => observeMissingDriver(rows, logs, today, observedAt);
+const observe = (rows: unknown, logs: ObservationTransportLog[] = []) => observeMissingDriver(rows, logs, today, observedAt, classification);
 
 describe('planned missing-driver observation', () => {
   it('keeps positive exact parent and U-002/to/vehicle2 child and CTA', () => {

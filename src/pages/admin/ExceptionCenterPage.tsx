@@ -7,7 +7,7 @@
 import React from 'react';
 import { Box, Container, Stack, Typography, Paper, Chip, Alert, Button } from '@mui/material';
 import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
-import { useMissingDriverObservation } from '@/features/exceptions/hooks/useMissingDriverObservation';
+import { useMissingDriverObservation } from '@/features/exceptions';
 import { useExceptionCenterOrchestrator } from '../../features/exceptions/hooks/useExceptionCenterOrchestrator';
 import { ExceptionTable } from '@/features/exceptions/components/ExceptionTable';
 import type { ExceptionSeverity } from '@/features/exceptions/domain/exceptionLogic';

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MissingDriverObservation } from '../../domain/missingDriverObservation';
 const mocks = vi.hoisted(() => ({ sp: {}, repo: {}, read: vi.fn() }));
 vi.mock('@/lib/spClient', () => ({ useSP: () => mocks.sp }));
-vi.mock('@/features/schedules/repositoryFactory', () => ({ useScheduleRepository: () => mocks.repo }));
+vi.mock('@/features/schedules', () => ({ useScheduleRepository: () => mocks.repo }));
 vi.mock('@/lib/data/createDataProvider', () => ({ getActiveProviderType: () => 'memory' }));
 vi.mock('@/lib/env', async importOriginal => ({ ...await importOriginal<object>(), isSchedulesFeatureEnabled: () => true, shouldSkipSharePoint: () => true, shouldSkipLogin: () => true }));
 vi.mock('../../infra/readMissingDriverObservation', () => ({ readMissingDriverObservation: mocks.read }));

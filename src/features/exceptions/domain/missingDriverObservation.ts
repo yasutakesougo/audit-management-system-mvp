@@ -1,8 +1,20 @@
-import { inferTransportDirections, isTransportScheduleRow } from '@/features/today/transport/transportAssignments';
-import { jstCalendarDateKey, type TransportLogEntry } from '@/features/today/transport/transportStatusLogic';
 import { buildTransportExceptions, type MissingDriverDetail } from './buildTransportExceptions';
 import type { ExceptionItem } from './exceptionLogic';
 
+type ObservationDirection = 'to' | 'from';
+export type ObservationTransportLog = {
+  userId: string;
+  direction: ObservationDirection;
+  status: 'pending' | 'in-progress' | 'arrived' | 'absent' | 'self';
+  recordDate?: string;
+  driverName?: string; // actual driver is deliberately not used as planned assignment evidence
+};
+/** Stateless pure classification contract; provided by the observation adapter. */
+export type ObservationClassification = {
+  jstCalendarDateKey: (value: string | undefined) => string | null;
+  isTransportScheduleRow: (row: Record<string, unknown>) => boolean;
+  inferTransportDirections: (row: Record<string, unknown>) => ObservationDirection[];
+};
 export type MissingDriverObservation = { status: 'ready' | 'unknown'; items: ExceptionItem[] };
 const unknown = (): MissingDriverObservation => ({ status: 'unknown', items: [] });
 const text = (value: unknown) => typeof value === 'string' ? value.trim() : '';
@@ -14,7 +26,8 @@ const statusValues = ['pending', 'in-progress', 'arrived', 'absent', 'self'];
 /** Plan observation only: logs supply terminal exclusions, never an old driver for a current plan.
  * Ambiguous or incomplete evidence is not a clean result. No notification/evaluation inputs.
  */
-export function observeMissingDriver(rows: unknown, logs: readonly TransportLogEntry[], today: string, observedAt: string): MissingDriverObservation {
+export function observeMissingDriver(rows: unknown, logs: readonly ObservationTransportLog[], today: string, observedAt: string, classification: ObservationClassification): MissingDriverObservation {
+  const { jstCalendarDateKey, isTransportScheduleRow, inferTransportDirections } = classification;
   if (!Array.isArray(rows) || !Array.isArray(logs) || jstCalendarDateKey(observedAt) !== today) return unknown();
   const aliases = new Map<string, string>();
   const validIdentity = (userCode: string) => {
@@ -22,14 +35,14 @@ export function observeMissingDriver(rows: unknown, logs: readonly TransportLogE
     if (!alias || (aliases.has(alias) && aliases.get(alias) !== userCode)) return false;
     aliases.set(alias, userCode); return true;
   };
-  const logged = new Map<string, TransportLogEntry>();
+  const logged = new Map<string, ObservationTransportLog>();
   for (const log of logs) {
     if (!record(log) || typeof log.userId !== 'string' || !text(log.userId) || (log.direction !== 'to' && log.direction !== 'from') || !statusValues.includes(log.status as string)) return unknown();
     if (log.recordDate != null && log.recordDate !== today) return unknown();
     if (!validIdentity(log.userId.trim())) return unknown();
     const key = keyFor(log.userId.trim(), log.direction);
     if (logged.has(key)) return unknown();
-    logged.set(key, { userId: log.userId, direction: log.direction, status: log.status as TransportLogEntry['status'] });
+    logged.set(key, { userId: log.userId, direction: log.direction, status: log.status as ObservationTransportLog['status'] });
   }
   const planned = new Map<string, { detail: MissingDriverDetail; driver: string }>();
   const ids = new Set<string>();

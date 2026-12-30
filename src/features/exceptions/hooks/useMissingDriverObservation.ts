@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSP } from '@/lib/spClient';
 import { getActiveProviderType } from '@/lib/data/createDataProvider';
 import { isSchedulesFeatureEnabled, shouldSkipLogin, shouldSkipSharePoint } from '@/lib/env';
-import { useScheduleRepository } from '@/features/schedules/repositoryFactory';
-import { jstCalendarDateKey, msUntilNextJstMidnight } from '@/features/today/transport/transportStatusLogic';
+import { useScheduleRepository } from '@/features/schedules';
+import { jstCalendarDateKey, msUntilNextJstMidnight } from '@/features/today';
 import type { ExceptionItem } from '../domain/exceptionLogic';
 import { readMissingDriverObservation } from '../infra/readMissingDriverObservation';
 

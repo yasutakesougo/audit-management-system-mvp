@@ -34,3 +34,5 @@ export type {
 // Components
 export { ExceptionTable } from './components/ExceptionTable';
 export type { ExceptionTableProps } from './components/ExceptionTable';
+
+export { useMissingDriverObservation } from './hooks/useMissingDriverObservation';

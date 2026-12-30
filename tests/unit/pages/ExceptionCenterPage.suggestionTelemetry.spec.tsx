@@ -136,7 +136,8 @@ vi.mock('../../../src/features/exceptions/hooks/useDailyRecordExceptions', () =>
 
 // Display-only transport observation is separately exercised below; do not mount data reads in telemetry tests.
 let mockTransportItems: ExceptionItem[] = [];
-vi.mock('../../../src/features/exceptions/hooks/useMissingDriverObservation', () => ({
+vi.mock('../../../src/features/exceptions', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/features/exceptions')>(),
   useMissingDriverObservation: () => ({ items: mockTransportItems, status: 'ready', mode: 'fixture', refresh: vi.fn() }),
 }));
 
