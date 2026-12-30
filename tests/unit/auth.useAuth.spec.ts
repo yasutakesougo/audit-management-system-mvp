@@ -38,6 +38,11 @@ const baseConfig: AuthConfig = {
   VITE_MSAL_TENANT_ID: 'tenant',
 };
 
+const syntheticAccount = (id: string) => ({
+  homeAccountId: id, localAccountId: id + '-local', tenantId: 'synthetic-tenant', environment: 'login.microsoftonline.com', username: 'synthetic@example.invalid',
+});
+const getConfiguration = () => ({ auth: { clientId: 'synthetic-client', authority: 'https://login.microsoftonline.com/synthetic-tenant' } });
+
 const createDefaultMsalContext = () => {
   const accounts: Array<Record<string, unknown>> = [];
   return {
@@ -116,7 +121,7 @@ describe('useAuth hook', { retry: 2 }, () => {
   });
 
   it('refreshes token when remaining lifetime is below threshold', async () => {
-    const accounts = [{ homeAccountId: '1' }];
+    const accounts = [syntheticAccount('1')];
     mockUseMsalContext.mockReturnValue({
       accounts,
       inProgress: 'none' as const,
@@ -124,13 +129,14 @@ describe('useAuth hook', { retry: 2 }, () => {
         acquireTokenSilent: vi
           .fn()
           .mockResolvedValueOnce({
-            accessToken: 'initial-token',
+            account: accounts[0], accessToken: 'initial-token',
             expiresOn: new Date(Date.now() + 90_000),
           })
-          .mockResolvedValueOnce({ accessToken: 'refreshed-token' }),
+          .mockResolvedValueOnce({ account: accounts[0], accessToken: 'refreshed-token' }),
         acquireTokenRedirect: vi.fn(),
         loginRedirect: vi.fn(),
         logoutRedirect: vi.fn(),
+        getConfiguration,
         getActiveAccount: vi.fn(() => accounts[0]),
         getAllAccounts: vi.fn(() => accounts),
         setActiveAccount: vi.fn(),
@@ -157,12 +163,12 @@ describe('useAuth hook', { retry: 2 }, () => {
     expect(instance.acquireTokenSilent).toHaveBeenCalledTimes(2);
     expect(instance.acquireTokenSilent).toHaveBeenNthCalledWith(1, {
       scopes: ['https://resource.example.com/.default'],
-      account: { homeAccountId: '1' },
+      account: accounts[0],
       forceRefresh: false,
     });
     expect(instance.acquireTokenSilent).toHaveBeenNthCalledWith(2, {
       scopes: ['https://resource.example.com/.default'],
-      account: { homeAccountId: '1' },
+      account: accounts[0],
       forceRefresh: true,
     });
     expect((globalThis as { __TOKEN_METRICS__?: unknown }).__TOKEN_METRICS__).toMatchObject({
@@ -172,11 +178,8 @@ describe('useAuth hook', { retry: 2 }, () => {
   });
 
   it('returns cached token when refresh is not required', async () => {
-    const acquireTokenSilent = vi
-      .fn()
-      .mockResolvedValue({ accessToken: 'cached', expiresOn: new Date(Date.now() + 600_000) });
-
-    const accounts = [{ id: 'cached-account' }];
+    const accounts = [syntheticAccount('cached-account')];
+    const acquireTokenSilent = vi.fn().mockResolvedValue({ account: accounts[0], accessToken: 'cached', expiresOn: new Date(Date.now() + 600_000) });
     mockUseMsalContext.mockReturnValue({
       accounts,
       inProgress: 'none' as const,
@@ -185,6 +188,7 @@ describe('useAuth hook', { retry: 2 }, () => {
         acquireTokenRedirect: vi.fn(),
         loginRedirect: vi.fn(),
         logoutRedirect: vi.fn(),
+        getConfiguration,
         getActiveAccount: vi.fn(() => accounts[0]),
         getAllAccounts: vi.fn(() => accounts),
         setActiveAccount: vi.fn(),
@@ -211,9 +215,8 @@ describe('useAuth hook', { retry: 2 }, () => {
   });
 
   it('handles missing expiration gracefully', async () => {
-    const acquireTokenSilent = vi.fn().mockResolvedValue({ accessToken: 'no-exp' });
-
-    const accounts = [{ id: 'no-exp' }];
+    const accounts = [syntheticAccount('no-exp')];
+    const acquireTokenSilent = vi.fn().mockResolvedValue({ account: accounts[0], accessToken: 'no-exp' });
     mockUseMsalContext.mockReturnValue({
       accounts,
       inProgress: 'none' as const,
@@ -222,6 +225,7 @@ describe('useAuth hook', { retry: 2 }, () => {
         acquireTokenRedirect: vi.fn(),
         loginRedirect: vi.fn(),
         logoutRedirect: vi.fn(),
+        getConfiguration,
         getActiveAccount: vi.fn(() => accounts[0]),
         getAllAccounts: vi.fn(() => accounts),
         setActiveAccount: vi.fn(),
@@ -242,13 +246,8 @@ describe('useAuth hook', { retry: 2 }, () => {
   });
 
   it('records metrics in debug mode even without refresh', async () => {
-    const acquireTokenSilent = vi
-      .fn()
-      .mockResolvedValue({
-        accessToken: 'long-lived',
-        expiresOn: new Date(Date.now() + 3_600_000),
-      });
-    const accounts = [{ id: 'stable' }];
+    const accounts = [syntheticAccount('stable')];
+    const acquireTokenSilent = vi.fn().mockResolvedValue({ account: accounts[0], accessToken: 'long-lived', expiresOn: new Date(Date.now() + 3_600_000) });
     mockUseMsalContext.mockReturnValue({
       accounts,
       inProgress: 'none' as const,
@@ -257,6 +256,7 @@ describe('useAuth hook', { retry: 2 }, () => {
         acquireTokenRedirect: vi.fn(),
         loginRedirect: vi.fn(),
         logoutRedirect: vi.fn(),
+        getConfiguration,
         getActiveAccount: vi.fn(() => accounts[0]),
         getAllAccounts: vi.fn(() => accounts),
         setActiveAccount: vi.fn(),
@@ -288,7 +288,7 @@ describe('useAuth hook', { retry: 2 }, () => {
     const acquireTokenSilent = vi.fn().mockRejectedValue(new Error('silent-failure'));
     const acquireTokenRedirect = vi.fn().mockResolvedValue(undefined);
 
-    const accounts = [{ id: 'broken-account' }];
+    const accounts = [syntheticAccount('broken-account')];
     mockUseMsalContext.mockReturnValue({
       accounts,
       inProgress: 'none' as const,
@@ -297,6 +297,7 @@ describe('useAuth hook', { retry: 2 }, () => {
         acquireTokenRedirect,
         loginRedirect: vi.fn(),
         logoutRedirect: vi.fn(),
+        getConfiguration,
         getActiveAccount: vi.fn(() => accounts[0]),
         getAllAccounts: vi.fn(() => accounts),
         setActiveAccount: vi.fn(),
@@ -326,6 +327,7 @@ describe('useAuth hook', { retry: 2 }, () => {
         acquireTokenRedirect: vi.fn(),
         loginRedirect: vi.fn(),
         logoutRedirect: vi.fn(),
+        getConfiguration,
         getActiveAccount: vi.fn(() => accounts[0] ?? null),
         getAllAccounts: vi.fn(() => accounts),
         setActiveAccount: vi.fn(),

@@ -22,8 +22,8 @@ import { useTransportHighlight } from '@/features/today/transport/useTransportHi
  * distinct from the planning-oriented TransportAssignmentPage.
  */
 const TransportExecutionPage: React.FC = () => {
-  const transport = useTransportStatus();
   const transportHighlight = useTransportHighlight();
+  const transport = useTransportStatus(transportHighlight.direction);
 
   return (
     <Container maxWidth="lg" sx={{ py: 3 }} data-testid="transport-execution-page">

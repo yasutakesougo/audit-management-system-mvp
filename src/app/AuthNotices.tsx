@@ -11,12 +11,14 @@ import type { FeatureFlagSnapshot } from '@/config/featureFlags';
 import { authDiagnostics } from '@/features/auth/diagnostics/collector';
 import { buildAuthDiagCopyText, type AuthDiagSummary } from '@/lib/authDiag';
 import { getAppConfig } from '@/lib/env';
+import { beginMsalLogout, hasMsalOwner, peekNoticeIdentity, isCurrentNoticeIdentity, subscribeMsalIdentity, getMsalIdentityRevision } from '@/auth/msalIdentity';
+import type { IPublicClientApplication } from '@azure/msal-browser';
 import { clearRuntimeListReady } from '@/lib/listReadyRuntime';
 import Button from '@mui/material/Button';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import type { NavigateProps } from 'react-router-dom';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -109,8 +111,23 @@ function useAuthActions(props: AuthNoticeProps) {
   const { flag, pendingPath, fallbackPath, onSignIn, diagSummary, corrId, msalInstance } = props;
   const [signingIn, setSigningIn] = useState(false);
   const [clearing, setClearing] = useState(false);
+  const scopedInstance = msalInstance as IPublicClientApplication | undefined;
+  // Keep this notice tied to the session it was rendered for. An account/PCA
+  // change disables the old notice instead of rebinding its destructive action.
+  useSyncExternalStore(subscribeMsalIdentity, getMsalIdentityRevision, getMsalIdentityRevision);
+  const [selection] = useState(() => ({
+    instance: scopedInstance,
+    binding: scopedInstance ? peekNoticeIdentity(scopedInstance) : null,
+    unowned: !scopedInstance && !hasMsalOwner(),
+    revision: getMsalIdentityRevision(),
+  }));
+  const matchesNotice = () => selection.instance === scopedInstance &&
+    (selection.binding ? isCurrentNoticeIdentity(selection.binding)
+      : selection.unowned && !hasMsalOwner() && selection.revision === getMsalIdentityRevision());
+  const actionsAvailable = matchesNotice();
 
   const handleForceSignIn = async () => {
+    if (!matchesNotice()) return;
     if (!onSignIn) {
       debug('Sign-in handler missing; redirecting to fallback for flag:', flag);
       if (typeof window !== 'undefined') {
@@ -140,8 +157,10 @@ function useAuthActions(props: AuthNoticeProps) {
   };
 
   const handleClearCache = async () => {
+    if (!matchesNotice()) return;
     try {
       setClearing(true);
+      if (scopedInstance) beginMsalLogout(scopedInstance);
       const removed = clearMsalCache();
       console.info('[auth] msal cache cleared', { removed, corrId });
       if (typeof window !== 'undefined') {
@@ -179,7 +198,7 @@ function useAuthActions(props: AuthNoticeProps) {
     }
   };
 
-  return { signingIn, clearing, handleForceSignIn, handleClearCache, handleGoHome };
+  return { signingIn, clearing, actionsAvailable, handleForceSignIn, handleClearCache, handleGoHome };
 }
 
 // ── Components ─────────────────────────────────────────────────────────────
@@ -229,7 +248,7 @@ export const AuthDiagnosticsPanel = ({ summary, corrId }: AuthDiagnosticsProps) 
 /** Shown when MSAL interaction is in progress */
 export const AuthRedirectingNotice = (props: AuthNoticeProps) => {
   const { diagSummary, corrId } = props;
-  const { signingIn, clearing, handleForceSignIn, handleClearCache, handleGoHome } = useAuthActions(props);
+  const { signingIn, clearing, actionsAvailable, handleForceSignIn, handleClearCache, handleGoHome } = useAuthActions(props);
 
   return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '3rem 1rem' }}>
@@ -244,7 +263,7 @@ export const AuthRedirectingNotice = (props: AuthNoticeProps) => {
           <Button
             variant="contained"
             onClick={handleForceSignIn}
-            disabled={signingIn || clearing}
+            disabled={signingIn || clearing || !actionsAvailable}
             sx={{ minWidth: 200 }}
           >
             {signingIn ? '再ログイン中…' : '強制再ログイン'}
@@ -252,11 +271,14 @@ export const AuthRedirectingNotice = (props: AuthNoticeProps) => {
           <Button
             variant="outlined"
             onClick={handleClearCache}
-            disabled={signingIn || clearing}
+            disabled={signingIn || clearing || !actionsAvailable}
             sx={{ minWidth: 220 }}
           >
             {clearing ? 'キャッシュをクリア中…' : 'キャッシュクリアして再ログイン'}
           </Button>
+          {!actionsAvailable && <Typography variant="caption" color="text.secondary" role="status">
+            認証状態を確認できません。画面を開き直してから操作してください。
+          </Typography>}
           <Button variant="text" size="small" onClick={handleGoHome}>
             ホームに戻る
           </Button>
@@ -273,7 +295,7 @@ export const AuthRedirectingNotice = (props: AuthNoticeProps) => {
 /** Shown when user is not authenticated */
 export const AuthRequiredNotice = (props: AuthNoticeProps) => {
   const { diagSummary, corrId } = props;
-  const { signingIn, clearing, handleForceSignIn, handleClearCache, handleGoHome } = useAuthActions(props);
+  const { signingIn, clearing, actionsAvailable, handleForceSignIn, handleClearCache, handleGoHome } = useAuthActions(props);
 
   return (
     <div style={{ display: 'flex', justifyContent: 'center', padding: '3rem 1rem' }}>
@@ -288,7 +310,7 @@ export const AuthRequiredNotice = (props: AuthNoticeProps) => {
           <Button
             variant="contained"
             onClick={handleForceSignIn}
-            disabled={signingIn || clearing}
+            disabled={signingIn || clearing || !actionsAvailable}
             sx={{ minWidth: 180 }}
           >
             {signingIn ? 'サインイン処理中…' : '強制再ログイン'}
@@ -296,11 +318,14 @@ export const AuthRequiredNotice = (props: AuthNoticeProps) => {
           <Button
             variant="outlined"
             onClick={handleClearCache}
-            disabled={signingIn || clearing}
+            disabled={signingIn || clearing || !actionsAvailable}
             sx={{ minWidth: 220 }}
           >
             {clearing ? 'キャッシュをクリア中…' : 'キャッシュクリアして再ログイン'}
           </Button>
+          {!actionsAvailable && <Typography variant="caption" color="text.secondary" role="status">
+            認証状態を確認できません。画面を開き直してから操作してください。
+          </Typography>}
           <Button variant="text" size="small" onClick={handleGoHome}>
             ホームに戻る
           </Button>

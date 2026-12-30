@@ -66,9 +66,8 @@ async function loadMsalInstance(): Promise<MsalInstance> {
 
         // We just need to ensure active account is set (if not already done by main.tsx)
         const accounts = instance.getAllAccounts();
-        if (!instance.getActiveAccount() && accounts.length > 0) {
-          instance.setActiveAccount(accounts[0]);
-        }
+        const { restoreMsalAccount } = await import('./msalIdentity');
+        restoreMsalAccount(instance);
 
         wireMsalRoleInvalidation(instance, EventType);
 

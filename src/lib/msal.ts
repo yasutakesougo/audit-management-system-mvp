@@ -1,6 +1,7 @@
 import { buildMsalScopes } from '@/auth/scopes';
 import type { PublicClientApplication } from '@azure/msal-browser';
 import type { AccountInfo } from '@azure/msal-common';
+import { restoreMsalAccount, captureMsalIdentity, tokenIdentityKey, isCurrentMsalIdentity, verifiedMsalResult, clearLegacyAuthState, prepareMsalLogin, claimMsalPca } from '@/auth/msalIdentity';
 
 import { getRuntimeEnv } from '@/env';
 import { getAppConfig, getSharePointResource, isE2eMsalMockEnabled, readEnv, shouldSkipLogin } from '@/lib/env';
@@ -63,17 +64,6 @@ const getPca = (): PublicClientApplication => {
 };
 
 
-const ensureActiveAccount = (instance: PublicClientApplication): AccountInfo | null => {
-  const active = (instance.getActiveAccount() as AccountInfo | null) ?? null;
-  if (active) return active;
-  const [first] = instance.getAllAccounts();
-  if (first) {
-    instance.setActiveAccount(first);
-    return first as AccountInfo;
-  }
-  return null;
-};
-
 export const ensureMsalSignedIn = async (scopes?: string[]): Promise<AccountInfo> => {
   // 🔥 CRITICAL FIX: Always read runtime env to respect env.runtime.json override
   const runtimeEnv = getRuntimeEnv() as Record<string, string>;
@@ -84,15 +74,19 @@ export const ensureMsalSignedIn = async (scopes?: string[]): Promise<AccountInfo
     return createE2EMsalAccount();
   }
   const instance = getPca();
+  if (!claimMsalPca(instance)) throw new Error('[msal] PCA ownership unavailable');
   const resolvedScopes = ensureScopes(scopes);
-  const cached = ensureActiveAccount(instance);
+  const cached = restoreMsalAccount(instance);
   if (cached) return cached;
 
   // Use redirect instead of popup (COOP-friendly)
-  await instance.loginRedirect({ scopes: resolvedScopes, prompt: 'select_account' });
+  const correlationId = prepareMsalLogin(instance);
+  await instance.loginRedirect({ scopes: resolvedScopes, prompt: 'select_account', correlationId });
   // Note: Does not return; page redirects to AAD
   throw new Error('[msal] loginRedirect initiated');
 };
+
+const spFlights = new Map<string, Promise<string>>();
 
 export const acquireSpAccessToken = async (scopes?: string[]): Promise<string> => {
   // 🔥 CRITICAL FIX: Always read runtime env to respect env.runtime.json override
@@ -106,57 +100,46 @@ export const acquireSpAccessToken = async (scopes?: string[]): Promise<string> =
     throw new Error(errorMsg);
   }
 
-  // singleflight: 同時多発のトークン取得を抑制
-  if (typeof globalThis === 'object') {
-    const carrier = globalThis as { __SP_TOKEN_PROMISE__?: Promise<string> | null };
-    if (!carrier.__SP_TOKEN_PROMISE__) {
-      carrier.__SP_TOKEN_PROMISE__ = (async () => {
-        console.info('[msal] acquireSpAccessToken start');
-        const instance = getPca();
-        const resolvedScopes = ensureScopes(scopes);
-
-        const account = ensureActiveAccount(instance);
-        if (!account) {
-          console.warn('[msal] no active account; interactive sign-in required');
-          throw new Error('[msal] no signed-in account');
+  const instance = getPca();
+  if (!claimMsalPca(instance)) throw new Error('[msal] PCA ownership unavailable');
+  const resolvedScopes = ensureScopes(scopes);
+  const snapshot = captureMsalIdentity(instance);
+  if (!snapshot) throw new Error('[msal] no verified signed-in account');
+  const key = tokenIdentityKey(snapshot, 'bootstrap-scopes', resolvedScopes);
+  const stillCurrent = () => {
+    const currentEnv = getRuntimeEnv() as Record<string, string>;
+    return !isE2eMsalMockEnabled(currentEnv) && !shouldSkipLogin(currentEnv)
+      && getPca() === instance && isCurrentMsalIdentity(snapshot);
+  };
+  let flight = spFlights.get(key);
+  if (!flight) {
+    const created = (async () => {
+      try {
+        const result = await instance.acquireTokenSilent({ account: snapshot.account, scopes: resolvedScopes });
+        if (!stillCurrent() || !verifiedMsalResult(snapshot, result)) {
+          if (stillCurrent()) clearLegacyAuthState(instance);
+          throw new Error('[msal] token subject or session changed');
         }
-
-        try {
-          console.info('[msal] acquireTokenSilent attempting...');
-          const result = await instance.acquireTokenSilent({ account, scopes: resolvedScopes });
-          console.info('[msal] acquireTokenSilent success');
-          persistMsalToken(result.accessToken);
-          return result.accessToken;
-        } catch (error: unknown) {
-          const maybeError = error as { errorCode?: string };
-          const interactionRequired =
-            maybeError?.errorCode === 'interaction_required' ||
-            maybeError?.errorCode === 'consent_required' ||
-            maybeError?.errorCode === 'login_required';
-
-          if (!interactionRequired) {
-            throw error;
-          }
-
-          console.warn('[msal] acquireTokenSilent requires interaction; suppressing auto-redirect');
-          const interactionError = Object.assign(
-            new Error('[msal] interaction required for token acquisition'),
-            { errorCode: maybeError?.errorCode ?? 'interaction_required' }
-          );
-          throw interactionError;
+        persistMsalToken(result.accessToken);
+        return result.accessToken;
+      } catch (error: unknown) {
+        if (!stillCurrent()) throw new Error('[msal] token session changed');
+        clearLegacyAuthState(instance);
+        const code = (error as { errorCode?: string })?.errorCode;
+        if (code === 'interaction_required' || code === 'consent_required' || code === 'login_required') {
+          throw Object.assign(new Error('[msal] interaction required for token acquisition'), { errorCode: code });
         }
-      })();
-    }
-
-    try {
-      return await carrier.__SP_TOKEN_PROMISE__;
-    } finally {
-      carrier.__SP_TOKEN_PROMISE__ = null;
-    }
+        throw error;
+      }
+    })().finally(() => {
+      if (spFlights.get(key) === created) spFlights.delete(key);
+    });
+    spFlights.set(key, created);
+    flight = created;
   }
-
-  // fallback (should not reach here in browser)
-  throw new Error('[msal] token acquisition unsupported in this runtime');
+  const token = await flight;
+  if (!stillCurrent()) throw new Error('[msal] token session changed');
+  return token;
 };
 
 export const getMsalInstance = (): PublicClientApplication => getPca();

@@ -10,6 +10,7 @@ import type { EventMessage, IPublicClientApplication } from '@azure/msal-browser
 import { EventType } from '@azure/msal-browser';
 import type { AccountInfo } from '@azure/msal-common';
 import type { MsalEventMap } from '../msalEvents';
+import { __resetIdentityState, claimMsalPca, prepareMsalLogin } from '../msalIdentity';
 import { wireMsalRoleInvalidation } from '../msalEvents';
 
 // ── helpers ────────────────────────────────────────────────────────
@@ -36,19 +37,22 @@ const makeAccount = (username = 'user@example.com'): AccountInfo =>
  */
 const createMockInstance = () => {
   let capturedCallback: ((event: EventMessage | null) => void) | null = null;
+  let activeAccount: AccountInfo | null = null;
   const instance = {
     addEventCallback: vi.fn((cb: (event: EventMessage | null) => void) => {
       capturedCallback = cb;
     }),
-    getActiveAccount: vi.fn<() => AccountInfo | null>(() => null),
+    getConfiguration: vi.fn(() => ({ auth: { clientId: 'synthetic-client', authority: 'https://login.microsoftonline.com/synthetic-tenant' } })),
+    getActiveAccount: vi.fn<() => AccountInfo | null>(() => activeAccount),
     getAllAccounts: vi.fn<() => AccountInfo[]>(() => []),
-    setActiveAccount: vi.fn(),
+    setActiveAccount: vi.fn((account: AccountInfo | null) => { activeAccount = account; }),
   } as unknown as IPublicClientApplication & {
     addEventCallback: ReturnType<typeof vi.fn>;
     getActiveAccount: ReturnType<typeof vi.fn>;
     getAllAccounts: ReturnType<typeof vi.fn>;
     setActiveAccount: ReturnType<typeof vi.fn>;
   };
+  claimMsalPca(instance);
   return {
     instance,
     fireEvent: (event: EventMessage | null) => {
@@ -70,6 +74,7 @@ const makeEvent = (eventType: EventType, payload?: unknown): EventMessage =>
 // ── tests ──────────────────────────────────────────────────────────
 describe('msalEvents – wireMsalRoleInvalidation', () => {
   beforeEach(() => {
+    __resetIdentityState();
     vi.mocked(getAppConfig).mockReturnValue({ isDev: false } as ReturnType<typeof getAppConfig>);
     // Provide a real localStorage for role-clearing tests
     vi.stubGlobal('localStorage', {
@@ -112,16 +117,18 @@ describe('msalEvents – wireMsalRoleInvalidation', () => {
   // ── role-clearing events ─────────────────────────────────────────
 
   it.each([
-    ['LOGOUT_SUCCESS', fakeEventTypes.LOGOUT_SUCCESS],
-    ['ACCOUNT_REMOVED', fakeEventTypes.ACCOUNT_REMOVED],
-    ['ACQUIRE_TOKEN_FAILURE', fakeEventTypes.ACQUIRE_TOKEN_FAILURE],
-  ] as const)('clears stored role on %s', (_label, eventType) => {
+    ['LOGOUT_START', 'msal:logoutStart' as EventType, true],
+    ['ACCOUNT_REMOVED', fakeEventTypes.ACCOUNT_REMOVED, true],
+    ['ACQUIRE_TOKEN_FAILURE (uncorrelated)', fakeEventTypes.ACQUIRE_TOKEN_FAILURE, false],
+    ['LOGOUT_SUCCESS (late)', fakeEventTypes.LOGOUT_SUCCESS, false],
+  ] as const)('clears stored role only on a relevant invalidation: %s', (_label, eventType, expected) => {
     const { instance, fireEvent } = createMockInstance();
     wireMsalRoleInvalidation(instance, fakeEventTypes);
 
     fireEvent(makeEvent(eventType));
 
-    expect(window.localStorage.removeItem).toHaveBeenCalledWith('role');
+    if (expected) expect(window.localStorage.removeItem).toHaveBeenCalledWith('role');
+    else expect(window.localStorage.removeItem).not.toHaveBeenCalledWith('role');
   });
 
   it('does not clear role for non-clearing events (LOGIN_SUCCESS)', () => {
@@ -137,29 +144,32 @@ describe('msalEvents – wireMsalRoleInvalidation', () => {
 
   // ── account activation on LOGIN_SUCCESS ──────────────────────────
 
-  it('sets active account from event payload on LOGIN_SUCCESS', () => {
+  it('sets active account from a verified explicit login result after LOGIN_START', () => {
     const account = makeAccount('alice@corp.com');
     const { instance, fireEvent } = createMockInstance();
+    (instance.getAllAccounts as ReturnType<typeof vi.fn>).mockReturnValue([account]);
     wireMsalRoleInvalidation(instance, fakeEventTypes);
 
-    fireEvent(makeEvent(fakeEventTypes.LOGIN_SUCCESS, { account }));
+    const correlationId = prepareMsalLogin(instance);
+    fireEvent(makeEvent('msal:loginStart' as EventType, { correlationId }));
+    fireEvent(makeEvent(fakeEventTypes.LOGIN_SUCCESS, { account, correlationId }));
 
     expect(instance.setActiveAccount).toHaveBeenCalledWith(account);
   });
 
-  it('sets active account from event payload on ACQUIRE_TOKEN_SUCCESS', () => {
+  it('never sets active account from silent ACQUIRE_TOKEN_SUCCESS', () => {
     const account = makeAccount('bob@corp.com');
     const { instance, fireEvent } = createMockInstance();
     wireMsalRoleInvalidation(instance, fakeEventTypes);
 
     fireEvent(makeEvent(fakeEventTypes.ACQUIRE_TOKEN_SUCCESS, { account }));
 
-    expect(instance.setActiveAccount).toHaveBeenCalledWith(account);
+    expect(instance.setActiveAccount).not.toHaveBeenCalled();
   });
 
   // ── account resolution fallbacks ─────────────────────────────────
 
-  it('falls back to getActiveAccount when payload has no account', () => {
+  it('does not select active account from an incomplete login event', () => {
     const activeAccount = makeAccount('active@corp.com');
     const { instance, fireEvent } = createMockInstance();
     (instance.getActiveAccount as ReturnType<typeof vi.fn>).mockReturnValue(activeAccount);
@@ -167,10 +177,10 @@ describe('msalEvents – wireMsalRoleInvalidation', () => {
 
     fireEvent(makeEvent(fakeEventTypes.LOGIN_SUCCESS, {}));
 
-    expect(instance.setActiveAccount).toHaveBeenCalledWith(activeAccount);
+    expect(instance.setActiveAccount).not.toHaveBeenCalled();
   });
 
-  it('falls back to first account from getAllAccounts when no active account', () => {
+  it('does not select first cached account from an incomplete login event', () => {
     const firstAccount = makeAccount('first@corp.com');
     const { instance, fireEvent } = createMockInstance();
     (instance.getActiveAccount as ReturnType<typeof vi.fn>).mockReturnValue(null);
@@ -179,7 +189,7 @@ describe('msalEvents – wireMsalRoleInvalidation', () => {
 
     fireEvent(makeEvent(fakeEventTypes.LOGIN_SUCCESS, {}));
 
-    expect(instance.setActiveAccount).toHaveBeenCalledWith(firstAccount);
+    expect(instance.setActiveAccount).not.toHaveBeenCalled();
   });
 
   it('does NOT call setActiveAccount when no account is resolvable', () => {
@@ -203,7 +213,9 @@ describe('msalEvents – wireMsalRoleInvalidation', () => {
     const infoSpy = vi.spyOn(console, 'info').mockImplementation(() => {});
     wireMsalRoleInvalidation(instance, fakeEventTypes);
 
-    fireEvent(makeEvent(fakeEventTypes.LOGIN_SUCCESS, { account }));
+    const correlationId = prepareMsalLogin(instance);
+    fireEvent(makeEvent('msal:loginStart' as EventType, { correlationId }));
+    fireEvent(makeEvent(fakeEventTypes.LOGIN_SUCCESS, { account, correlationId }));
 
     expect(infoSpy).toHaveBeenCalled();
     const allLogMessages = infoSpy.mock.calls.map((c) => c[0]);

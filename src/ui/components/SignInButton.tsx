@@ -1,15 +1,13 @@
 import { useAuth } from '@/auth/useAuth';
 import { useMsalContext } from '@/auth/MsalProvider';
-import { getAppConfig, readEnv } from '@/lib/env';
+import { readEnv } from '@/lib/env';
 import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 const preferredLoginFlow = readEnv('VITE_MSAL_LOGIN_FLOW', 'popup').trim().toLowerCase();
 const useRedirectLogin = preferredLoginFlow === 'redirect';
-
-const { isDev: isDevEnv } = getAppConfig();
 
 const SignInButton: React.FC = () => {
 const { instance, accounts } = useMsalContext();
@@ -38,22 +36,6 @@ const [signingIn, setSigningIn] = useState(false);
 		}
 	};
 
-	useEffect(() => {
-		if (!accounts.length) {
-			return;
-		}
-		const active = instance.getActiveAccount();
-		if (!active) {
-			const [first] = accounts;
-			if (first) {
-				instance.setActiveAccount(first as never);
-				if (isDevEnv) {
-					const label = (first as { username?: string; homeAccountId?: string }).username ?? (first as { homeAccountId?: string }).homeAccountId;
-					console.info('[auth] ensureActiveAccount effect -> setActiveAccount', label ?? '(unknown account)');
-				}
-			}
-		}
-	}, [accounts, instance]);
 
 	const handleSignOut = async () => {
 		try {

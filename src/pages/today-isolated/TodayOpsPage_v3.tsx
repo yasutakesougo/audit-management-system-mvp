@@ -105,8 +105,8 @@ const TodayOpsPageInner: React.FC<{ correctiveActions?: ActionSuggestion[] }> = 
     scheduledCount: users.length,
     todayExceptions: summary.todayExceptions,
   });
-  const transport = useTransportStatus();
   const transportHighlight = useTransportHighlight();
+  const transport = useTransportStatus(transportHighlight.direction);
   const quickRecord = useQuickRecord();
 
   const { actionQueue, isLoading: isQueueLoading } = useTodayActionQueue({

@@ -18,13 +18,6 @@ installFatalHandlers();
 
 type EnvRecord = Record<string, string | undefined>;
 
-type MsalRedirectResult = {
-  account?: {
-    username?: string;
-    homeAccountId?: string;
-  };
-} | null;
-
 type IdleDeadline = {
   didTimeout: boolean;
   timeRemaining: () => number;
@@ -189,6 +182,7 @@ const run = async (): Promise<void> => {
     try {
       const { getPcaSingleton } = await import('./auth/azureMsal');
       const msalInstance = await getPcaSingleton();
+      const { resolveMsalBootstrap, isCurrentMsalIdentity } = await import('./auth/msalIdentity');
 
       if (isAuthCallback) {
         console.info('[msal] callback entry', {
@@ -200,46 +194,35 @@ const run = async (): Promise<void> => {
       }
 
       console.info('[msal] 🚀 singleton created, calling handleRedirectPromise...');
-      const result = (await msalInstance.handleRedirectPromise()) as MsalRedirectResult;
+      const startup = await resolveMsalBootstrap(msalInstance);
+      const binding = startup.binding;
+      const stillCurrent = () => !!binding && isCurrentMsalIdentity(binding);
 
       if (isAuthCallback) {
         console.info('[msal] handleRedirectPromise result', {
-          returnedNull: result === null,
-          hasAccount: Boolean(result?.account),
+          returnedNull: startup.returnedNull,
+          hasAccount: startup.hasAccount,
           accountsAfter: msalInstance.getAllAccounts().length,
           interactionStatus: getInteractionStatus(),
         });
       }
 
-      if (result?.account) {
-        msalInstance.setActiveAccount(result.account);
-        accountResolved = true;
-      }
+      accountResolved = stillCurrent();
 
-      if (!accountResolved) {
-        const accounts = msalInstance.getAllAccounts();
-        if (accounts.length > 0) {
-          msalInstance.setActiveAccount(accounts[0]);
-          accountResolved = true;
-        }
-      }
-
-      if (accountResolved) {
-        const activeAccount = msalInstance.getActiveAccount();
-        const username = (activeAccount as { username?: string; homeAccountId?: string })?.username
-          ?? (activeAccount as { homeAccountId?: string })?.homeAccountId
-          ?? '(unknown)';
+      if (accountResolved && binding) {
+        const username = binding.account.username ?? binding.account.homeAccountId ?? '(unknown)';
         console.info('[msal] ✅ redirect success:', username);
         try {
           const { useDataProviderObservabilityStore } = await import('@/lib/data/dataProviderObservabilityStore');
-          useDataProviderObservabilityStore.getState().setCurrentUser(username);
+          if (stillCurrent()) useDataProviderObservabilityStore.getState().setCurrentUser(username);
         } catch {
           // observability store is optional at bootstrap; ignore failures
         }
         const msalKeys = Object.keys(sessionStorage).filter(k => k.toLowerCase().includes('msal'));
         console.info('[msal] sessionStorage MSAL keys:', msalKeys);
 
-        if (isAuthCallback && hasAuthResponse()) {
+        accountResolved = stillCurrent();
+        if (accountResolved && isAuthCallback && hasAuthResponse()) {
           redirectAfterAuth = sessionStorage.getItem('postLoginRedirect') || '/dashboard';
           sessionStorage.removeItem('postLoginRedirect');
         }
