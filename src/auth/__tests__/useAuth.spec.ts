@@ -74,16 +74,29 @@ const makeAccount = (username = 'user@example.com'): AccountInfo =>
     name: username,
   }) as AccountInfo;
 
-const createMockMsalInstance = (overrides: Partial<IPublicClientApplication> = {}) =>
-  ({
-    getActiveAccount: vi.fn(() => null),
-    getAllAccounts: vi.fn(() => []),
-    setActiveAccount: vi.fn(),
+const createMockMsalInstance = (overrides: Partial<IPublicClientApplication> = {}) => {
+  const getActiveAccount = overrides.getActiveAccount ?? vi.fn(() => null);
+  const setActiveAccount = overrides.setActiveAccount ?? vi.fn();
+  // Match the SDK: a successful setter changes what the next getter sees.
+  const originalSet = vi.mocked(setActiveAccount).getMockImplementation();
+  vi.mocked(setActiveAccount).mockImplementation((account) => {
+    vi.mocked(getActiveAccount).mockReturnValue(account);
+    originalSet?.(account);
+  });
+  return {
+    getAllAccounts: vi.fn(() => {
+      const active = overrides.getActiveAccount?.();
+      return active ? [active] : [];
+    }),
+    getConfiguration: vi.fn(() => ({ auth: { clientId: 'synthetic-client', authority: 'https://login.microsoftonline.com/synthetic-tenant' } })),
     acquireTokenSilent: vi.fn(),
     loginRedirect: vi.fn(),
     logoutRedirect: vi.fn(),
     ...overrides,
-  }) as unknown as IPublicClientApplication;
+    getActiveAccount,
+    setActiveAccount,
+  } as unknown as IPublicClientApplication;
+};
 
 const setupMsalContext = (overrides: {
   instance?: IPublicClientApplication;
@@ -91,7 +104,9 @@ const setupMsalContext = (overrides: {
   inProgress?: string;
   authReady?: boolean;
 } = {}) => {
-  const instance = overrides.instance ?? createMockMsalInstance();
+  const instance = overrides.instance ?? createMockMsalInstance({
+    getAllAccounts: vi.fn(() => overrides.accounts ?? []),
+  });
   mockUseMsalContext.mockReturnValue({
     instance,
     accounts: overrides.accounts ?? [],
@@ -240,7 +255,7 @@ describe('useAuth', () => {
       expect(result.current.account).toBe(account);
     });
 
-    it('picks first account when no active account is set', () => {
+    it('restores the sole cached account when no active account is set', () => {
       const account = makeAccount('first@corp.com');
       setupMsalContext({ accounts: [account] });
 
@@ -390,7 +405,7 @@ describe('useAuth', () => {
         getActiveAccount: vi.fn(() => account),
         getAllAccounts: vi.fn(() => [account]),
         acquireTokenSilent: vi.fn().mockResolvedValue({
-          accessToken: 'real-sp-token',
+          account, accessToken: 'real-sp-token',
           expiresOn: new Date(Date.now() + 3600 * 1000), // 1 hour from now
         }),
       });
@@ -410,7 +425,7 @@ describe('useAuth', () => {
         getActiveAccount: vi.fn(() => account),
         getAllAccounts: vi.fn(() => [account]),
         acquireTokenSilent: vi.fn().mockResolvedValue({
-          accessToken: 'graph-token',
+          account, accessToken: 'graph-token',
           expiresOn: new Date(Date.now() + 3600 * 1000),
         }),
       });
@@ -432,7 +447,7 @@ describe('useAuth', () => {
         getActiveAccount: vi.fn(() => account),
         getAllAccounts: vi.fn(() => [account]),
         acquireTokenSilent: vi.fn().mockResolvedValue({
-          accessToken: 'sp-token',
+          account, accessToken: 'sp-token',
           expiresOn: new Date(Date.now() + 3600 * 1000),
         }),
       });
@@ -456,11 +471,11 @@ describe('useAuth', () => {
         getAllAccounts: vi.fn(() => [account]),
         acquireTokenSilent: vi.fn()
           .mockResolvedValueOnce({
-            accessToken: 'near-expiry-token',
+            account, accessToken: 'near-expiry-token',
             expiresOn: nearExpiry,
           })
           .mockResolvedValueOnce({
-            accessToken: 'refreshed-token',
+            account, accessToken: 'refreshed-token',
             expiresOn: new Date(Date.now() + 3600 * 1000),
           }),
       });
@@ -484,7 +499,7 @@ describe('useAuth', () => {
         getActiveAccount: vi.fn(() => account),
         getAllAccounts: vi.fn(() => [account]),
         acquireTokenSilent: vi.fn().mockResolvedValue({
-          accessToken: 'still-valid-token',
+          account, accessToken: 'still-valid-token',
           expiresOn: farExpiry,
         }),
       });
@@ -574,7 +589,7 @@ describe('useAuth', () => {
       const { result } = renderHook(() => useAuth());
 
       // Set session guard to true to simulate an in-progress or stuck attempt
-      const key = `__msal_signin_attempted__http://localhost`;
+      const key = `__msal_signin_attempted__${window.location.origin}`;
       sessionStorage.setItem(key, 'true');
 
       // Regular sign-in should be skipped
@@ -595,7 +610,7 @@ describe('useAuth', () => {
       setupMsalContext({ instance });
 
       const { result } = renderHook(() => useAuth());
-      const key = `__msal_signin_attempted__http://localhost`;
+      const key = `__msal_signin_attempted__${window.location.origin}`;
 
       await act(async () => {
         await result.current.signIn();

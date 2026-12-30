@@ -1,6 +1,6 @@
-
 import type { IPublicClientApplication } from '@azure/msal-browser';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { isDebugFlag } from '../lib/debugFlag';
 import { auditLog } from '../lib/debugLogger';
 import { getAppConfig, isE2eMsalMockEnabled, shouldSkipLogin } from '../lib/env';
@@ -10,6 +10,8 @@ import { reportSpHealthEvent } from '@/features/sp/health/spHealthSignalStore';
 import { InteractionStatus } from './interactionStatus';
 import { GRAPH_RESOURCE, GRAPH_SCOPES, LOGIN_SCOPES, SP_RESOURCE } from './msalConfig';
 import { useMsalContext } from './MsalProvider';
+import { accountKey, isMsalOwner, peekMsalIdentity, syncMsalContext, subscribeMsalIdentity, getMsalIdentityRevision, captureMsalIdentity, isCurrentMsalIdentity,
+  tokenIdentityKey, verifiedMsalResult, clearLegacyAuthState, beginMsalLogout, prepareMsalLogin, isCurrentMsalLogin, __resetIdentityState } from './msalIdentity';
 
 // Simple global metrics object (not exposed on window unless debug)
 const tokenMetrics = {
@@ -23,8 +25,9 @@ type SignInResult = { success: boolean };
 
 // ③ Cooldown + Singleflight guards to prevent rapid-fire popup loops
 // Prevent concurrent/duplicate interactive logins that can open multiple MSAL prompts
-let signInInFlight: Promise<SignInResult> | null = null;
-let lastSignInAttemptTime = 0;
+type SignInFlight = { instance: IPublicClientApplication; correlationId: string; promise: Promise<SignInResult> };
+let signInInFlight: SignInFlight | null = null;
+let lastSignInAttemptTimes = new WeakMap<IPublicClientApplication, number>();
 const SIGN_IN_COOLDOWN_MS = 30000; // 30 seconds between attempts
 
 // Stable references for skipLogin mode (avoids new function refs each render → infinite loop)
@@ -45,24 +48,6 @@ type BasicAccountInfo = {
   name?: string;
 };
 
-const ensureActiveAccount = (instance: IPublicClientApplication) => {
-  let account = instance.getActiveAccount() as BasicAccountInfo | null;
-  if (!account) {
-    const all = (instance.getAllAccounts() as BasicAccountInfo[]) ?? [];
-    if (all.length > 0) {
-      const firstAccount = all[0];
-      instance.setActiveAccount(firstAccount);
-      account = firstAccount;
-      if (authConfig.isDev) {
-        const accountLabel = firstAccount.username ?? firstAccount.homeAccountId ?? '(unknown account)';
-        auditLog.debug('auth', '[MSAL] Active account auto-set:', accountLabel);
-      }
-    }
-  }
-  return account;
-};
-
-
 let totalRequestsInWindow = 0;
 let lastWindowEpoch = 0;
 const RATE_LIMIT_WINDOW_MS = 1000;
@@ -77,15 +62,16 @@ const MAX_REQUESTS_PER_WINDOW = 50;
 //
 // Solution: Cache the token for TOKEN_CACHE_TTL_MS and share in-flight Promises.
 const TOKEN_CACHE_TTL_MS = 4 * 60 * 1000; // 4 minutes (tokens typically valid for 60-90 min)
-let cachedToken: { token: string; expiresAt: number; resource: string } | null = null;
-let inFlightPromise: Promise<string | null> | null = null;
-let inFlightResource: string | null = null;
+const cachedTokens = new Map<string, { token: string; expiresAt: number }>();
+const inFlight = new Map<string, Promise<string | null>>();
 
 /** Reset all token cache state — for tests only. */
 export function __resetTokenCache() {
-  cachedToken = null;
-  inFlightPromise = null;
-  inFlightResource = null;
+  cachedTokens.clear();
+  inFlight.clear();
+  __resetIdentityState();
+  signInInFlight = null;
+  lastSignInAttemptTimes = new WeakMap();
   totalRequestsInWindow = 0;
   lastWindowEpoch = 0;
 }
@@ -96,7 +82,7 @@ export const useAuth = () => {
   const skipLogin = shouldSkipLogin();
 
   // StrictMode guard: prevent React 18 dev mode double-execution of signIn
-  const signInAttemptedRef = useRef(false);
+  const signInAttemptedRef = useRef<string | null>(null);
 
   // ── Always call useMsalContext (hooks must be unconditional) ──
   // When in mock/skip mode, the context values won't be used but hooks must be called.
@@ -110,28 +96,23 @@ export const useAuth = () => {
   // can access the LATEST state without needing to change their OWN identity.
   // This breaks the lethal loop: fetch -> msal updates -> component re-renders -> fetch...
   const msalStateRef = useRef({ instance, accounts, inProgress, authReady });
-  useEffect(() => {
-    msalStateRef.current = { instance, accounts, inProgress, authReady };
-  }, [instance, accounts, inProgress, authReady]);
+  msalStateRef.current = { instance, accounts, inProgress, authReady };
+  const committedInstance = useRef(instance);
+  const modeRef = useRef({ isE2eMock, skipLogin });
+  modeRef.current = { isE2eMock, skipLogin };
 
-  // ══════════════════════════════════════════════════════════════════════════
-  // 🔒 Stable Account Reference (The Second Loop Breaker)
-  // ══════════════════════════════════════════════════════════════════════════
-  // MSAL returns new object references for account on every context change (even if same user).
-  // We stabilize by comparing homeAccountId so downstream useMemo deps don't thrash.
+  // Use a read-only snapshot in render; shared owner/events invalidate it.
+  // Old callbacks retain their original principal and generation.
+  useSyncExternalStore(subscribeMsalIdentity, getMsalIdentityRevision, getMsalIdentityRevision);
+  const renderSnapshot = isE2eMock || skipLogin ? null : peekMsalIdentity(instance);
+  const renderBinding = renderSnapshot ? tokenIdentityKey(renderSnapshot, '', []) : null;
+  const bindingRef = useRef({ key: renderBinding, snapshot: renderSnapshot });
+  if (bindingRef.current.key !== renderBinding) bindingRef.current = { key: renderBinding, snapshot: renderSnapshot };
+  const boundSnapshot = bindingRef.current.snapshot;
   const stableAccountRef = useRef<BasicAccountInfo | null>(null);
-  const allAccounts = (instance.getAllAccounts() as BasicAccountInfo[]) ?? [];
-  const rawAccount = (
-    instance.getActiveAccount() ??
-    accounts[0] ??
-    allAccounts[0] ??
-    null
-  ) as BasicAccountInfo | null;
-  const rawAccountId = rawAccount?.homeAccountId ?? rawAccount?.username ?? null;
-  const prevAccountId = stableAccountRef.current?.homeAccountId ?? stableAccountRef.current?.username ?? null;
-  if (rawAccountId !== prevAccountId) {
-    stableAccountRef.current = rawAccount;
-  }
+  const activeDisplayAccount = instance.getActiveAccount();
+  const rawAccount = renderSnapshot && accountKey(activeDisplayAccount) === renderSnapshot.subject ? activeDisplayAccount as BasicAccountInfo : null;
+  if (accountKey(rawAccount) !== accountKey(stableAccountRef.current)) stableAccountRef.current = rawAccount;
   const resolvedAccount = stableAccountRef.current;
 
   const signInSessionKey = useMemo(
@@ -142,28 +123,18 @@ export const useAuth = () => {
   // --- Effects (always called, guarded internally) ---
 
   useEffect(() => {
-    if (isE2eMock || skipLogin) return;
+    if (isE2eMock || skipLogin || !isMsalOwner(instance)) return;
     if (!signInSessionKey) return;
     if (authReady || accounts.length > 0) {
       window.sessionStorage.removeItem(signInSessionKey);
     }
-  }, [accounts.length, authReady, signInSessionKey, isE2eMock, skipLogin]);
+  }, [accounts.length, authReady, signInSessionKey, isE2eMock, skipLogin, instance, renderBinding]);
 
   useEffect(() => {
     if (isE2eMock || skipLogin) return;
-    const current = instance.getActiveAccount();
-    if (!current && rawAccount) {
-      instance.setActiveAccount(rawAccount);
-    }
-  }, [instance, rawAccount, isE2eMock, skipLogin]);
-
-  // Ensure active account is restored on initial load
-  useEffect(() => {
-    if (isE2eMock || skipLogin) return;
-    if (!instance.getActiveAccount() && accounts.length > 0) {
-      instance.setActiveAccount(accounts[0]);
-    }
-  }, [accounts, instance, isE2eMock, skipLogin]);
+    syncMsalContext(instance, committedInstance.current);
+    committedInstance.current = instance;
+  });
 
   // --- Shared callbacks (always called) ---
 
@@ -195,46 +166,48 @@ export const useAuth = () => {
 
   // --- Real acquireToken ---
 
-  const normalizeResource = useCallback((resource: string): string => resource.replace(/\/+$/, ''), []);
+  const normalizeResource = useCallback((resource: string): string | null => {
+    try {
+      const url = new URL(resource);
+      if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) return null;
+      return url.toString().replace(/\/+$/, '');
+    } catch { return null; }
+  }, []);
   const ensureResource = useCallback(
-    (resource?: string): string => normalizeResource(resource ?? SP_RESOURCE),
+    (resource?: string): string | null => normalizeResource(resource ?? SP_RESOURCE),
     [normalizeResource],
   );
   const loginScopes = useMemo(() => [...LOGIN_SCOPES], []);
 
   const realAcquireToken = useCallback(async (resource?: string): Promise<string | null> => {
     const targetResource = ensureResource(resource);
+    if (!targetResource) return null;
 
-    // 🔒 1. Cache hit — return immediately without touching MSAL
-    if (cachedToken && cachedToken.resource === targetResource && Date.now() < cachedToken.expiresAt) {
-      return cachedToken.token;
-    }
-
-    // 🔒 2. Singleflight — if another call is already fetching for the same resource, piggyback
-    if (inFlightPromise && inFlightResource === targetResource) {
-      return inFlightPromise;
-    }
-
-    // 🛡️ LATEST context access via stable ref bridge
-    const current = { 
-      ...msalStateRef.current, 
-      loginScopes, 
-      authConfig 
-    };
-
-    // 🛡️ Get fresh account list from instance to avoid stale closure
-    const allAccounts = current.instance.getAllAccounts() as BasicAccountInfo[];
-    const activeAccount = ensureActiveAccount(current.instance) ?? (allAccounts[0] as BasicAccountInfo | undefined) ?? null;
-    if (!activeAccount) {
-      auditLog.debug('auth', '[auth-skip] acquireToken skipped: no active account (user likely not logged in)');
+    const current = { ...msalStateRef.current, loginScopes, authConfig };
+    const snapshot = boundSnapshot;
+    if (modeRef.current.isE2eMock || modeRef.current.skipLogin
+      || (snapshot && (current.instance !== snapshot.instance || !isCurrentMsalIdentity(snapshot)))) return null;
+    if (!snapshot) {
+      if (peekMsalIdentity(current.instance) || !isMsalOwner(current.instance)) return null;
+      auditLog.debug('auth', '[auth-skip] acquireToken skipped: no verified active account');
       reportSpHealthEvent({
-        severity: 'watch',
-        reasonCode: 'sp_auth_failed',
+        severity: 'watch', reasonCode: 'sp_auth_failed',
         message: 'No active account found. SharePoint IO will be skipped until login.',
-        source: 'realtime',
-        occurredAt: new Date().toISOString()
+        source: 'realtime', occurredAt: new Date().toISOString(),
       });
       return null;
+    }
+    const scopes = targetResource === GRAPH_RESOURCE ? [...GRAPH_SCOPES] : [`${targetResource}/.default`];
+    const key = tokenIdentityKey(snapshot, targetResource, scopes);
+    const stillCurrent = () => !modeRef.current.isE2eMock && !modeRef.current.skipLogin
+      && msalStateRef.current.instance === snapshot.instance && isCurrentMsalIdentity(snapshot);
+    for (const [cacheKey, entry] of cachedTokens) if (Date.now() >= entry.expiresAt) cachedTokens.delete(cacheKey);
+    const cached = cachedTokens.get(key);
+    if (cached && stillCurrent()) return cached.token;
+    const existing = inFlight.get(key);
+    if (existing) {
+      const token = await existing;
+      return stillCurrent() ? token : null;
     }
 
     // 🛑 3. Synchronous Loop Guard (The Kill Switch)
@@ -260,9 +233,7 @@ export const useAuth = () => {
 
     // しきい値（秒）。既定 5 分。
     const thresholdSec = Number(current.authConfig.VITE_MSAL_TOKEN_REFRESH_MIN || '300') || 300;
-    const scopes = targetResource === GRAPH_RESOURCE
-      ? [...GRAPH_SCOPES]
-      : [`${targetResource}/.default`];
+    const activeAccount = snapshot.account;
 
     // 🔒 Wrap in singleflight
     const doAcquire = async (): Promise<string | null> => {
@@ -273,6 +244,10 @@ export const useAuth = () => {
         account: activeAccount,
         forceRefresh: false,
       });
+      if (!stillCurrent() || !verifiedMsalResult(snapshot, first)) {
+        if (stillCurrent()) clearLegacyAuthState(snapshot.instance);
+        return null;
+      }
       tokenMetrics.acquireCount += 1;
 
       const nowSec = Math.floor(Date.now() / 1000);
@@ -290,6 +265,10 @@ export const useAuth = () => {
           account: activeAccount,
           forceRefresh: true,
         });
+        if (!stillCurrent() || !verifiedMsalResult(snapshot, refreshed)) {
+          if (stillCurrent()) clearLegacyAuthState(snapshot.instance);
+          return null;
+        }
         tokenMetrics.acquireCount += 1;
         tokenMetrics.refreshCount += 1;
         tokenMetrics.lastRefreshEpoch = nowSec;
@@ -301,7 +280,7 @@ export const useAuth = () => {
         }
 
         sessionStorage.setItem('spToken', refreshed.accessToken);
-        cachedToken = { token: refreshed.accessToken, expiresAt: Date.now() + TOKEN_CACHE_TTL_MS, resource: targetResource };
+        cachedTokens.set(key, { token: refreshed.accessToken, expiresAt: Math.min(Date.now() + TOKEN_CACHE_TTL_MS, refreshed.expiresOn?.getTime() ?? Infinity) });
         return refreshed.accessToken;
       }
 
@@ -313,9 +292,11 @@ export const useAuth = () => {
 
       sessionStorage.setItem('spToken', first.accessToken);
       // 🔒 Cache the token
-      cachedToken = { token: first.accessToken, expiresAt: Date.now() + TOKEN_CACHE_TTL_MS, resource: targetResource };
+      cachedTokens.set(key, { token: first.accessToken, expiresAt: Math.min(Date.now() + TOKEN_CACHE_TTL_MS, first.expiresOn?.getTime() ?? Infinity) });
       return first.accessToken;
     } catch (error: unknown) {
+      // Old errors must not mutate the new principal's state or issue prompts.
+      if (!stillCurrent()) return null;
       // MSAL エラーの詳細な処理
       const msalError = error as { name?: string; errorCode?: string; message?: string };
       debugLog('acquireTokenSilent failed', {
@@ -324,8 +305,8 @@ export const useAuth = () => {
         message: msalError?.message || 'Unknown error'
       });
 
-      sessionStorage.removeItem('spToken');
-      cachedToken = null;
+      clearLegacyAuthState(snapshot.instance);
+      cachedTokens.delete(key);
 
       console.warn('[auth] acquireTokenSilent failed', error);
 
@@ -351,95 +332,85 @@ export const useAuth = () => {
     }; // end doAcquire
 
     // 🔒 Execute with singleflight
-    inFlightResource = targetResource;
-    inFlightPromise = doAcquire().finally(() => {
-      inFlightPromise = null;
-      inFlightResource = null;
+    const flight = doAcquire().finally(() => {
+      if (inFlight.get(key) === flight) inFlight.delete(key);
     });
-    return inFlightPromise;
-  }, [ensureResource, loginScopes]); // 🚀 Stable identity decoupled from instance/inProgress/accounts
+    inFlight.set(key, flight);
+    const token = await flight;
+    return stillCurrent() ? token : null;
+  // boundSnapshot changes only on principal/PCA/config/generation.
+  }, [ensureResource, loginScopes, boundSnapshot]);
 
-  // --- signIn (real) ---
+  // Interactive controls also belong to the committed render, not a later PCA.
+  const matchesRenderedSession = useCallback(() => {
+    if (modeRef.current.isE2eMock || modeRef.current.skipLogin ||
+        msalStateRef.current.instance !== instance || !isMsalOwner(instance)) return false;
+    return boundSnapshot ? isCurrentMsalIdentity(boundSnapshot) : !captureMsalIdentity(instance);
+  }, [instance, boundSnapshot]);
 
   const signIn = useCallback(async (options?: SignInOptions): Promise<SignInResult> => {
-    // 🛡️ LATEST context access via stable ref bridge to ensure function identity stability
+    if (!matchesRenderedSession()) return { success: false };
     const current = msalStateRef.current;
-    
     const isForce = options?.force === true;
+    const pending = signInInFlight;
+    const sameFlight = pending && pending.instance === instance && isCurrentMsalLogin(instance, pending.correlationId);
 
     if (signInSessionKey) {
-      if (isForce) {
-        window.sessionStorage.removeItem(signInSessionKey);
-      } else {
-        const alreadyAttempted = window.sessionStorage.getItem(signInSessionKey) === 'true';
-        if (alreadyAttempted) {
-          debugLog('login skipped (session guard)');
-          return { success: false };
-        }
+      if (isForce) window.sessionStorage.removeItem(signInSessionKey);
+      else if (window.sessionStorage.getItem(signInSessionKey) === 'true') {
+        debugLog('login skipped (session guard)');
+        return { success: false };
       }
       window.sessionStorage.setItem(signInSessionKey, 'true');
     }
 
     const canInteract = current.inProgress === InteractionStatus.None || current.inProgress === 'none';
-    if (!canInteract) {
-      debugLog('login skipped (interaction in progress)');
-      return signInInFlight ?? { success: false };
-    }
-
-    if (signInInFlight) {
-      debugLog('login skipped (already in flight)');
-      return signInInFlight;
-    }
-
-    // StrictMode guard (React 18 dev): prevent double-execution on initial render
-    if (!isForce && signInAttemptedRef.current) {
-      debugLog('[StrictMode Guard] signIn already attempted; skipping to prevent duplicate MSAL popup');
+    if (!canInteract) return sameFlight ? pending.promise : { success: false };
+    if (sameFlight) return pending.promise;
+    if (!isForce && signInAttemptedRef.current && isCurrentMsalLogin(instance, signInAttemptedRef.current)) {
       return { success: false };
     }
-
-    // ③ Cooldown guard: prevent rapid-fire attempts
     const now = Date.now();
-    const timeSinceLastAttempt = now - lastSignInAttemptTime;
-    if (!isForce && timeSinceLastAttempt < SIGN_IN_COOLDOWN_MS) {
-      debugLog(`login skipped (cooldown active, ${timeSinceLastAttempt}ms / ${SIGN_IN_COOLDOWN_MS}ms)`);
+    const elapsed = now - (lastSignInAttemptTimes.get(instance) ?? 0);
+    if (!isForce && elapsed < SIGN_IN_COOLDOWN_MS) return { success: false };
+    lastSignInAttemptTimes.set(instance, isForce ? 0 : now);
+
+    let correlationId: string;
+    try {
+      correlationId = prepareMsalLogin(instance);
+    } catch {
+      if (signInSessionKey && isMsalOwner(instance)) window.sessionStorage.removeItem(signInSessionKey);
       return { success: false };
     }
-    lastSignInAttemptTime = isForce ? 0 : now;
-    signInAttemptedRef.current = true;
-
-    signInInFlight = (async () => {
+    signInAttemptedRef.current = correlationId;
+    const flight: SignInFlight = { instance, correlationId, promise: Promise.resolve({ success: false }) };
+    signInInFlight = flight;
+    flight.promise = (async () => {
       try {
-        await current.instance.loginRedirect({ scopes: loginScopes, prompt: 'select_account' });
-        return { success: true };
+        await instance.loginRedirect({ scopes: loginScopes, prompt: 'select_account', correlationId });
+        return { success: isCurrentMsalLogin(instance, correlationId) };
       } catch (error: unknown) {
-        const msalError = error as { name?: string; errorCode?: string };
-        debugLog('loginRedirect failed', {
-          name: msalError?.name,
-          code: msalError?.errorCode,
-        });
-        if (signInSessionKey) {
-          window.sessionStorage.removeItem(signInSessionKey);
+        if (isCurrentMsalLogin(instance, correlationId)) {
+          const msalError = error as { name?: string; errorCode?: string };
+          debugLog('loginRedirect failed', { name: msalError?.name, code: msalError?.errorCode });
+          if (signInSessionKey) window.sessionStorage.removeItem(signInSessionKey);
         }
         return { success: false };
       } finally {
-        signInInFlight = null;
-        signInAttemptedRef.current = false;
+        if (signInInFlight === flight) signInInFlight = null;
+        if (signInAttemptedRef.current === correlationId) signInAttemptedRef.current = null;
       }
     })();
-
-    return signInInFlight;
-  }, [loginScopes, signInSessionKey]); // decoupled from instance/inProgress
-
-  // --- signOut ---
+    return flight.promise;
+  }, [loginScopes, signInSessionKey, instance, matchesRenderedSession]);
 
   const signOut = useCallback(() => {
-    const current = msalStateRef.current;
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.removeItem('__listReady');
-    }
+    if (!matchesRenderedSession()) return Promise.resolve();
+    beginMsalLogout(instance);
+    if (typeof window !== 'undefined') window.sessionStorage.removeItem('__listReady');
     clearRuntimeListReady('schedules');
-    return current.instance.logoutRedirect();
-  }, []); // decoupled from instance
+    return instance.logoutRedirect();
+  }, [instance, matchesRenderedSession]);
 
   // ══════════════════════════════════════════════════════════════════════════
   // Return based on mode — all hooks have already been called above
@@ -484,7 +455,7 @@ export const useAuth = () => {
   const isAuthenticated = !!resolvedAccount;
   const isInProgressNone = inProgress === InteractionStatus.None || inProgress === 'none';
   const tokenReady = isAuthenticated && isInProgressNone;
-  const accountId = resolvedAccount?.homeAccountId ?? resolvedAccount?.username ?? null;
+  const accountId = accountKey(resolvedAccount);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;

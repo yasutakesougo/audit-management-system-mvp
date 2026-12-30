@@ -33,7 +33,7 @@ export const getPcaSingleton = async (): Promise<PublicClientApplication> => {
 	// Ensure runtime env is loaded (app config respects env.runtime.json overrides)
 	await getRuntimeEnv();
 
-	const { PublicClientApplication } = await loadMsalBrowser();
+	const { PublicClientApplication, EventType } = await loadMsalBrowser();
 
 	// 🔍 msalConfig already includes runtime env overrides via getAppConfig()
 	const config: MsalBrowserConfiguration = msalConfig as unknown as MsalBrowserConfiguration;
@@ -59,10 +59,15 @@ export const getPcaSingleton = async (): Promise<PublicClientApplication> => {
 	// ✅ CRITICAL: initialize() must be called before any MSAL API
 	await pcaInstance.initialize();
 
+
 	// (handleRedirectPromise responsibility moved to main.tsx)
 
 	// Cache in globalThis for use by MsalProvider + other consumers
 	(globalThis as MsalGlobalCarrier).__MSAL_PUBLIC_CLIENT__ = pcaInstance;
+	const { claimMsalPca } = await import('./msalIdentity');
+	const { wireMsalRoleInvalidation } = await import('./msalEvents');
+	claimMsalPca(pcaInstance);
+	wireMsalRoleInvalidation(pcaInstance, EventType);
 
 	console.info('[msal] singleton instance created, initialized, and cached');
 	return pcaInstance;
