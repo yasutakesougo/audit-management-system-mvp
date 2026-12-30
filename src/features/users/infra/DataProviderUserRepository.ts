@@ -15,6 +15,7 @@ import {
 import { canEditUser, resolveUserLifecycleStatus } from '../domain/userLifecycle';
 import type {
   UserRepository,
+  UserIdentityIssue,
   UserRepositoryGetParams,
   UserRepositoryListParams,
   UserRepositoryUpdateDto,
@@ -131,7 +132,10 @@ export class DataProviderUserRepository extends BaseRepository implements UserRe
         top,
       });
 
-      let users = rows.map(row => this.joiner.toDomain(row, params.selectMode || 'core', fields));
+      const issues: UserIdentityIssue[] = [];
+      let users = rows
+        .map(row => this.joiner.toDomain(row, params.selectMode || 'core', fields, issue => issues.push(issue)))
+        .filter((user): user is IUserMaster => user !== null);
 
       if (params.selectMode === 'detail' || params.selectMode === 'full') {
         users = await this.enrichUsers(users);
@@ -146,6 +150,7 @@ export class DataProviderUserRepository extends BaseRepository implements UserRe
         );
       }
 
+      if (!params.signal?.aborted) params.onInvalidIdentities?.(issues);
       return users;
     } catch (error) {
       auditLog.error('users', 'DataProviderUserRepository.getAll_failed', { error: String(error) });
@@ -154,15 +159,18 @@ export class DataProviderUserRepository extends BaseRepository implements UserRe
   }
 
   public async getById(id: number | string, params: UserRepositoryGetParams = {}): Promise<IUserMaster | null> {
+    const target = Number(id);
+    if (!Number.isSafeInteger(target) || target <= 0 || String(target) !== String(id)) return null;
     try {
       const fields = await this.resolver.resolveMainFields();
       if (!fields) return null;
 
       const select = await this.getSelectFieldsForMainList(fields);
-      const row = await this.provider.getItemById<UserRow>(this.listTitle, Number(id), { select });
+      const row = await this.provider.getItemById<UserRow>(this.listTitle, target, { select });
       if (!row) return null;
 
       const user = this.joiner.toDomain(row, params.selectMode || 'core', fields);
+      if (!user || user.Id !== target) return null;
 
       if (params.selectMode === 'detail' || params.selectMode === 'full') {
         return await this.enrichUser(user);
@@ -231,7 +239,9 @@ export class DataProviderUserRepository extends BaseRepository implements UserRe
   }
 
   public async remove(id: number | string): Promise<void> {
-    await this.provider.deleteItem(this.listTitle, Number(id));
+    const user = await this.getById(id, { selectMode: 'core' });
+    if (!user) throw new Error('Invalid user identity');
+    await this.provider.deleteItem(this.listTitle, user.Id);
     this.audit?.({ 
       action: 'DELETE', 
       entity: 'users', 

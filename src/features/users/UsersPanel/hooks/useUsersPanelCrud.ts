@@ -57,7 +57,6 @@ export function useUsersPanelCrud(
   // Demo モードの場合のみシードを実行
   const repositoryKind = getCurrentUserRepositoryKind();
   useUsersDemoSeed(repositoryKind === 'demo');
-  const { data, status, create, terminate, refresh, error } = useUsersStore();
 
   // ---- State ----
   const [busyId, setBusyId] = useState<number | null>(null);
@@ -65,6 +64,13 @@ export function useUsersPanelCrud(
   const [showEditForm, setShowEditForm] = useState(false);
   const [selectedUser, setSelectedUser] = useState<IUserMaster | null>(null);
   const [integrityErrors, setIntegrityErrors] = useState<string[]>([]);
+  const { data, status, create, terminate, refresh, error } = useUsersStore({
+    onInvalidIdentities: issues => {
+      setIntegrityErrors(issues.map(({ name, reason }) =>
+        `${reason === 'missing' ? '利用者ID未登録' : '識別子不正'}（操作不可）: ${name}`,
+      ));
+    },
+  });
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
 
   const blurActiveElement = useCallback(() => {
