@@ -633,7 +633,7 @@ describe('useAuth', () => {
       setupMsalContext({ instance });
 
       const { result } = renderHook(() => useAuth());
-      await result.current.signOut();
+      await act(async () => { await result.current.signOut(); });
 
       expect(instance.logoutRedirect).toHaveBeenCalledTimes(1);
     });

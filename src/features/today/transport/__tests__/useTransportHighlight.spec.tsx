@@ -60,6 +60,18 @@ describe('useTransportHighlight', () => {
     expect(result.current.direction).toBeNull();
   });
 
+  it.each([
+    '/today?highlight=U002&direction=invalid',
+    '/today?direction=from',
+    '/today?highlight=&direction=from',
+    '/today?highlight=%20%20&direction=from',
+  ])('should not accept a direction without valid highlight intent: %s', (url) => {
+    const { result } = renderHook(() => useTransportHighlight(), {
+      wrapper: createWrapper(url),
+    });
+    expect(result.current.direction).toBeNull();
+  });
+
   it('should auto-dismiss after 5 seconds', () => {
     const { result } = renderHook(() => useTransportHighlight(), {
       wrapper: createWrapper('/today?highlight=U001&direction=from'),

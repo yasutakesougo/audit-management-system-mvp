@@ -11,16 +11,23 @@ vi.mock("@/lib/spClient", () => ({
   }),
 }));
 
+// Match the provider's single PCA and stable signed-out context across hook calls.
+const { mockMsalInstance, mockMsalContext } = vi.hoisted(() => {
+  const instance = {
+    getActiveAccount: () => null,
+    getAllAccounts: () => [],
+    getConfiguration: () => ({ auth: { clientId: 'synthetic-client', authority: 'https://login.microsoftonline.com/synthetic-tenant' } }),
+    setActiveAccount: vi.fn(),
+    acquireTokenSilent: vi.fn(() => Promise.resolve({ accessToken: 'mock-token' })),
+  };
+  return {
+    mockMsalInstance: instance,
+    mockMsalContext: { accounts: [], instance, inProgress: 'none', authReady: true },
+  };
+});
+
 vi.mock("@/auth/MsalProvider", () => ({
-	useMsalContext: () => ({
-		accounts: [],
-		instance: {
-			getActiveAccount: () => null,
-			getAllAccounts: () => [],
-			acquireTokenSilent: vi.fn(() => Promise.resolve({ accessToken: 'mock-token' })),
-		},
-		inProgress: 'none',
-	}),
+  useMsalContext: () => mockMsalContext,
 }));
 
 vi.mock("@/lib/env", async (importOriginal) => {
@@ -70,4 +77,7 @@ test("AppShell snapshot", { timeout: 15_000 }, async () => {
   ).toBeTruthy();
   expect(screen.getByRole("button", { name: "表示設定" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "監査ログ" })).toBeTruthy();
+  // A correct signed-out render must not invent an account or acquire a token.
+  expect(mockMsalInstance.setActiveAccount).not.toHaveBeenCalled();
+  expect(mockMsalInstance.acquireTokenSilent).not.toHaveBeenCalled();
 });

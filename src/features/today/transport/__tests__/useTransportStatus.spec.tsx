@@ -1,4 +1,6 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import TransportExecutionPage from '@/pages/TransportExecutionPage';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransportLogEntry } from '../transportStatusLogic';
 import { syncToAttendanceDaily } from '../transportRepo';
@@ -704,5 +706,98 @@ describe('useTransportStatus JST date boundary', () => {
     expect(legFor(result, 'U001')).toMatchObject({ status: 'arrived', actualTime: '09:05' });
     expect(harness.show).toHaveBeenCalled();
     expect(harness.save).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('transport execution page direction deep links', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers();
+    await resetTransportLogLoader();
+    harness.users = [{ UserID: 'U002', FullName: '鈴木 美子', IsActive: true }];
+    harness.schedules = [];
+    harness.logs = [];
+    harness.ranges = [];
+    harness.loadDates = [];
+    harness.save.mockReset();
+    harness.save.mockResolvedValue(undefined);
+    harness.show.mockReset();
+    harness.scheduleMode = 'settle';
+    harness.scheduleNonce = 0;
+    vi.mocked(syncToAttendanceDaily).mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function SearchReadback() {
+    return <output data-testid="search-readback">{useLocation().search}</output>;
+  }
+
+  function openAt(hour: number, query: string, minute = 0) {
+    // getDefaultDirection uses local hour. The formal CI runs with TZ=Asia/Tokyo.
+    vi.setSystemTime(new Date(2026, 10, 11, hour, minute));
+    return render(
+      <MemoryRouter initialEntries={[`/transport/execution${query}`]}>
+        <TransportExecutionPage />
+        <SearchReadback />
+      </MemoryRouter>,
+    );
+  }
+
+  function expectSelected(direction: 'to' | 'from') {
+    expect(screen.getByTestId(`transport-tab-${direction}`)).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId(`transport-tab-${direction === 'to' ? 'from' : 'to'}`)).toHaveAttribute('aria-selected', 'false');
+  }
+
+  async function advance(ms: number) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    await flushEffects();
+  }
+
+  it.each([
+    [12, 'to'],
+    [15, 'to'],
+    [12, 'from'],
+    [15, 'from'],
+  ] as const)('honors valid direction %i:00 / %s through URL cleanup and timers', async (hour, direction) => {
+    openAt(hour, `?highlight=U002&direction=${direction}&keep=1`);
+    await flushEffects();
+    expectSelected(direction);
+    expect(screen.getByTestId('search-readback')).toHaveTextContent('?keep=1');
+    await advance(5_000);
+    expectSelected(direction);
+    await advance(55_000);
+    expectSelected(direction);
+    expect(harness.save).not.toHaveBeenCalled();
+    expect(syncToAttendanceDaily).not.toHaveBeenCalled();
+  });
+
+  it('retains explicit manual direction choice after highlight expiry and clock tick', async () => {
+    openAt(12, '?highlight=U002&direction=from', 59);
+    await flushEffects();
+    expectSelected('from');
+    fireEvent.click(screen.getByTestId('transport-tab-to'));
+    expectSelected('to');
+    await advance(60_000);
+    expectSelected('to');
+    expect(harness.save).not.toHaveBeenCalled();
+    expect(syncToAttendanceDaily).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    '',
+    '?highlight=U002',
+    '?highlight=U002&direction=invalid',
+    '?direction=from',
+    '?highlight=&direction=from',
+  ])('keeps ordinary cutoff behavior for missing or invalid intent %s', async (query) => {
+    openAt(12, query, 59);
+    await flushEffects();
+    expectSelected('to');
+    await advance(60_000);
+    expectSelected('from');
+    expect(harness.save).not.toHaveBeenCalled();
+    expect(syncToAttendanceDaily).not.toHaveBeenCalled();
   });
 });

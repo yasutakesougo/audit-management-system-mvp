@@ -38,8 +38,11 @@ export function useTransportHighlight(): TransportHighlight {
 
   // URL からパラメータを読み取る（初回のみ有効化）
   const urlHighlight = useMemo(() => {
-    const highlight = searchParams.get('highlight');
-    const direction = searchParams.get('direction') as TransportDirection | null;
+    const rawHighlight = searchParams.get('highlight');
+    const highlight = rawHighlight?.trim() ? rawHighlight : null;
+    const rawDirection = searchParams.get('direction');
+    const direction: TransportDirection | null =
+      highlight && (rawDirection === 'to' || rawDirection === 'from') ? rawDirection : null;
     return { highlight, direction };
   }, []); // intentional: 初回マウント時のみ読み取る
 

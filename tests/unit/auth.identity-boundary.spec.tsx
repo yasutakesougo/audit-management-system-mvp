@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventType, type EventMessage, type IPublicClientApplication } from '@azure/msal-browser';
 import type { AccountInfo } from '@azure/msal-common';
@@ -90,7 +90,7 @@ describe('shared authentication identity boundary – synthetic subjects only', 
     const c = client(); const auth = hook(c); const pending = deferred<ReturnType<typeof reply>>();
     c.pca.acquireTokenSilent.mockReturnValueOnce(pending.promise);
     const old = auth.acquireToken(sp);
-    await auth.signOut();
+    await act(async () => { await auth.signOut(); });
     pending.resolve(reply(A, 'A1'));
     expect(await old).toBeNull();
     expect(sessionStorage.getItem('spToken')).not.toBe('A1');
@@ -249,7 +249,7 @@ describe('shared authentication identity boundary – synthetic subjects only', 
     const old = rendered.result.current.acquireToken;
     expect(await old(sp)).toBe('first');
     c.pca.getConfiguration.mockReturnValue({ auth: { clientId: 'synthetic-client', authority: 'https://login.microsoftonline.com/new-authority' } });
-    expect(await old(sp)).toBeNull();
+    await act(async () => { expect(await old(sp)).toBeNull(); });
     rendered.rerender();
     expect(await rendered.result.current.acquireToken(sp)).toBe('second');
   });
@@ -257,23 +257,25 @@ describe('shared authentication identity boundary – synthetic subjects only', 
   it('does not accept a late login result after a different interactive request started, but accepts the exact new result', async () => {
     const c = client(B); setGlobal(c); wireMsalRoleInvalidation(c.instance, EventType);
     const rendered = renderAuth(c);
-    await rendered.result.current.signIn({ force: true });
+    await act(async () => { await rendered.result.current.signIn({ force: true }); });
     const first = c.pca.loginRedirect.mock.calls[0][0].correlationId;
     expect(first).toEqual(expect.any(String));
-    c.fire('msal:loginStart' as EventType, { correlationId: first });
+    act(() => { c.fire('msal:loginStart' as EventType, { correlationId: first }); });
     rendered.rerender();
-    await rendered.result.current.signIn({ force: true });
+    await act(async () => { await rendered.result.current.signIn({ force: true }); });
     const second = c.pca.loginRedirect.mock.calls[1][0].correlationId;
     expect(second).toEqual(expect.any(String));
     expect(second).not.toBe(first);
-    c.fire('msal:loginStart' as EventType, { correlationId: second });
-    c.fire(EventType.LOGIN_SUCCESS, { account: A, correlationId: first });
-    c.fire(EventType.LOGIN_SUCCESS, { account: A });
+    act(() => {
+      c.fire('msal:loginStart' as EventType, { correlationId: second });
+      c.fire(EventType.LOGIN_SUCCESS, { account: A, correlationId: first });
+      c.fire(EventType.LOGIN_SUCCESS, { account: A });
+    });
     expect(c.pca.getActiveAccount()).toEqual(B);
     expect(c.pca.setActiveAccount).not.toHaveBeenCalled();
-    c.fire(EventType.LOGIN_SUCCESS, { account: B, correlationId: second });
+    act(() => { c.fire(EventType.LOGIN_SUCCESS, { account: B, correlationId: second }); });
     expect(c.pca.setActiveAccount).toHaveBeenCalledExactlyOnceWith(B);
-    c.fire(EventType.LOGIN_SUCCESS, { account: A, correlationId: second });
+    act(() => { c.fire(EventType.LOGIN_SUCCESS, { account: A, correlationId: second }); });
     expect(c.pca.getActiveAccount()).toEqual(B);
   });
 
@@ -299,8 +301,10 @@ describe('shared authentication identity boundary – synthetic subjects only', 
     const rendered = renderHook(() => useAuth());
     const old = rendered.result.current.acquireToken;
     c.pca.acquireTokenSilent.mockResolvedValue(reply(B, 'fresh-B'));
-    c.pca.setActiveAccount(B);
-    expect(await old(sp)).toBeNull();
+    await act(async () => {
+      c.pca.setActiveAccount(B);
+      expect(await old(sp)).toBeNull();
+    });
     expect(c.pca.acquireTokenSilent).not.toHaveBeenCalled();
     rendered.rerender();
     expect(await rendered.result.current.acquireToken(sp)).toBe('fresh-B');
@@ -326,7 +330,9 @@ describe('shared authentication identity boundary – synthetic subjects only', 
       c.fire('msal:loginStart' as EventType, { correlationId: request.correlationId });
       c.fire(EventType.LOGIN_SUCCESS, { account: B, correlationId: request.correlationId });
     });
-    expect(await auth.signIn({ force: true })).toEqual({ success: true });
+    await act(async () => {
+      expect(await auth.signIn({ force: true })).toEqual({ success: true });
+    });
     expect(c.pca.getActiveAccount()).toEqual(B);
   });
 
@@ -334,20 +340,29 @@ describe('shared authentication identity boundary – synthetic subjects only', 
     const old = client(A); setGlobal(old); const oldAuth = hook(old);
     const pending = deferred<void>();
     old.pca.loginRedirect.mockReturnValue(pending.promise);
-    const stale = oldAuth.signIn({ force: true });
-    const current = client(B); setGlobal(current); const auth = hook(current);
-    const fresh = auth.signIn({ force: true });
-    pending.resolve(undefined);
-    expect(await stale).toEqual({ success: false });
-    expect(await fresh).toEqual({ success: true });
+    let stale!: ReturnType<typeof oldAuth.signIn>;
+    // Start the old request inside act, without awaiting the intentionally pending SDK.
+    act(() => { stale = oldAuth.signIn({ force: true }); });
+    const current = client(B);
+    act(() => { setGlobal(current); });
+    const auth = hook(current);
+    let fresh!: ReturnType<typeof auth.signIn>;
+    act(() => { fresh = auth.signIn({ force: true }); });
+    await act(async () => {
+      pending.resolve(undefined);
+      expect(await stale).toEqual({ success: false });
+      expect(await fresh).toEqual({ success: true });
+    });
     expect(current.pca.loginRedirect).toHaveBeenCalledTimes(1);
   });
 
   it('an old PCA signOut callback cannot invoke SDK logout against new owner', async () => {
     const old = client(A); setGlobal(old); const oldAuth = hook(old);
-    const current = client(B); setGlobal(current); hook(current);
+    const current = client(B);
+    act(() => { setGlobal(current); });
+    hook(current);
     sessionStorage.setItem('spToken', 'fresh-B');
-    await oldAuth.signOut();
+    await act(async () => { await oldAuth.signOut(); });
     expect(old.pca.logoutRedirect).not.toHaveBeenCalled();
     expect(sessionStorage.getItem('spToken')).toBe('fresh-B');
   });

@@ -229,7 +229,7 @@ function buildStaffNameIndex(rows: unknown): Map<string, string> {
   return index;
 }
 
-export function useTransportStatus(): UseTransportStatusReturn {
+export function useTransportStatus(initialDirection: TransportDirection | null = null): UseTransportStatusReturn {
   const summary = useTodaySummary();
   const sp = useSP();
   const { show } = useToast();
@@ -276,11 +276,12 @@ export function useTransportStatus(): UseTransportStatusReturn {
 
   // Direction tab state (auto-switches at 13:00)
   const [activeDirection, setActiveDirection] = useState<TransportDirection>(
-    () => getDefaultDirection(),
+    () => initialDirection ?? getDefaultDirection(),
   );
 
-  // Track whether user has manually overridden the direction
-  const userOverriddenRef = useRef(false);
+  // A valid deep-link direction is a one-shot explicit choice, just like a manual tab change.
+  // Highlight dismissal or URL cleanup must not restore the clock-driven direction.
+  const userOverriddenRef = useRef(initialDirection !== null);
 
   // Wrap setActiveDirection to detect manual changes
   const handleSetActiveDirection = useCallback((dir: TransportDirection) => {
