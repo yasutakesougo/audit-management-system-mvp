@@ -67,17 +67,68 @@ export const __clearFieldInternalNamesRuntimeCacheForTests = (): void => {
 
 // ── List metadata ───────────────────────────────────────────────────────────
 
+
+// Strict metadata is deliberately separate from the legacy permissive parser.
+// If both OData shapes are present, each must independently prove the same
+// complete identity. No merge of incomplete shapes or fallback title.
+const metadataGuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const metadataRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+const metadataOwn = (row: Record<string, unknown>, key: string) => Object.prototype.hasOwnProperty.call(row, key);
+const rejectMetadata = (): never => { throw new Error('Incomplete or inconsistent SharePoint list metadata'); };
+
+function parseMetadataIdentity(value: unknown): EnsureListResult {
+  const checkShape = (row: Record<string, unknown>) => {
+    if (['value', 'results', '__count', '@odata.count', 'odata.count', 'error', 'odata.error'].some(key => metadataOwn(row, key)) ||
+      ['@odata.nextLink', 'odata.nextLink', 'nextLink', '__next'].some(key => row[key] != null)) rejectMetadata();
+  };
+  const parse = (row: Record<string, unknown>): EnsureListResult => {
+    checkShape(row);
+    const { Id, Title } = row;
+    if (!metadataOwn(row, 'Id') || !metadataOwn(row, 'Title') || typeof Id !== 'string' ||
+      typeof Title !== 'string' || !Title || Title.trim() !== Title) return rejectMetadata();
+    const id = Id.startsWith('{') && Id.endsWith('}') ? Id.slice(1, -1) : Id;
+    if (!metadataGuid.test(id)) return rejectMetadata();
+    return { listId: id.toLowerCase(), title: Title };
+  };
+  if (!metadataRecord(value)) return rejectMetadata();
+  checkShape(value);
+  const root = metadataOwn(value, 'Id') || metadataOwn(value, 'Title') ? parse(value) : null;
+  let nested: EnsureListResult | null = null;
+  if (metadataOwn(value, 'd')) {
+    if (!metadataRecord(value.d) || metadataOwn(value.d, 'd')) return rejectMetadata();
+    nested = parse(value.d);
+  }
+  if (root && nested && (root.listId !== nested.listId || root.title !== nested.title)) return rejectMetadata();
+  return root ?? nested ?? rejectMetadata();
+}
+
 /**
  * Attempt to fetch list metadata. Returns `null` if the list does not exist (404).
  */
 export async function tryGetListMetadata(
   spFetch: SpFetchFn,
   listTitle: string,
-  spOptions?: import('./types').SpRequestOptions,
+  spOptions?: import('./types').SpListMetadataOptions,
 ): Promise<EnsureListResult | null> {
   const base = resolveListPath(listTitle);
   trackGuidResolution(listTitle, base);
   const path = `${base}?$select=Id,Title`;
+  if (spOptions?.requireConsistentIdentity) {
+    const { signal, requireConsistentIdentity: _strictIdentity, ...requestOptions } = spOptions;
+    signal?.throwIfAborted();
+    try {
+      const res = await spFetch(path, { signal, spOptions: { ...requestOptions, skipRetry: true, retries: 0 } });
+      signal?.throwIfAborted();
+      if (!res.ok) return rejectMetadata();
+      const body: unknown = await res.json();
+      signal?.throwIfAborted();
+      return parseMetadataIdentity(body);
+    } catch (error) {
+      signal?.throwIfAborted();
+      throw error;
+    }
+  }
   try {
     const res = await spFetch(path, { spOptions });
     const json = (await res.json().catch(() => ({}))) as SharePointListMetadata;

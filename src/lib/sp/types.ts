@@ -290,6 +290,12 @@ export interface SpRequestOptions {
   retries?: number;
 }
 
+/** Opt-in metadata read contract; ordinary provisioning callers remain unchanged. */
+export type SpListMetadataOptions = SpRequestOptions & {
+  requireConsistentIdentity?: boolean;
+  signal?: AbortSignal;
+};
+
 /** Extended RequestInit with SharePoint-specific steering options */
 export type SpRequestInit = RequestInit & {
   spOptions?: SpRequestOptions;

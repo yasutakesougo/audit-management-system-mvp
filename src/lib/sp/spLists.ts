@@ -13,7 +13,7 @@
  *                      addFieldToList, ensureListExists
  */
 
-import type { EnsureListOptions, JsonRecord, ListItemsOptions, SpFieldDef, SpRequestInit, SpRequestOptions, UpdateItemOptions, WriteItemOptions } from './types';
+import type { EnsureListOptions, JsonRecord, ListItemsOptions, SpFieldDef, SpRequestInit, SpListMetadataOptions, UpdateItemOptions, WriteItemOptions } from './types';
 
 // Sub-module imports
 import {
@@ -171,7 +171,7 @@ export function createListOperations(
 
   // ── List schema / metadata ────────────────────────────────────────────
 
-  function tryGetListMetadata(listTitle: string, spOptions?: SpRequestOptions) {
+  function tryGetListMetadata(listTitle: string, spOptions?: SpListMetadataOptions) {
     return _tryGetListMetadata(spFetch, listTitle, spOptions);
   }
 

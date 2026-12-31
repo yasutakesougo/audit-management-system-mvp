@@ -1,1 +1,1 @@
-export {};
+export { useIrcReadOnlyObservation, ircObservationMode, createIrcFixtureReadClient } from './useIrcReadOnlyObservation';
