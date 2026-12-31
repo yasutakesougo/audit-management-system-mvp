@@ -158,6 +158,19 @@ jobs:
           node-version: 24
           cache: 'npm'
 
+      - name: Initialize Deep producer shadow
+        id: deep_shadow_start
+        if: ${{ success() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') && needs.select-deep-lanes.outputs.scope == 'full' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SHADOW_EVENT: ${{ github.event_name }}
+          SHADOW_SCOPE: ${{ needs.select-deep-lanes.outputs.scope }}
+          SHADOW_MATRIX: ${{ needs.select-deep-lanes.outputs.matrix }}
+          SHADOW_LANE: ${{ matrix.lane }}
+          SHADOW_SUFFIX: ${{ matrix.artifact_suffix }}
+        run: node scripts/ci/generate-deep-producer-receipt.mjs start
+
       - name: Install dependencies
         run: npm ci
 
@@ -494,7 +507,24 @@ jobs:
           stage coverage "reports/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json"
           stage lane-audit "deep-cancel-audit.json"
 
+      - name: Pin sanitized Deep producer shadow members
+        id: deep_shadow_prepare
+        if: ${{ success() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') && needs.select-deep-lanes.outputs.scope == 'full' && steps.deep_shadow_start.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SHADOW_EVENT: ${{ github.event_name }}
+          SHADOW_SCOPE: ${{ needs.select-deep-lanes.outputs.scope }}
+          SHADOW_MATRIX: ${{ needs.select-deep-lanes.outputs.matrix }}
+          SHADOW_LANE: ${{ matrix.lane }}
+          SHADOW_SUFFIX: ${{ matrix.artifact_suffix }}
+          SHADOW_START_OUTCOME: ${{ steps.deep_shadow_start.outcome }}
+          SHADOW_START_SHA: ${{ steps.deep_shadow_start.outputs.start_sha256 }}
+          SHADOW_BOOTSTRAP_CAPTURE_OUTCOME: ${{ steps.bootstrap_diagnostics.outcome }}
+        run: node scripts/ci/generate-deep-producer-receipt.mjs prepare
+
       - name: Upload bootstrap diagnostics
+        id: deep_upload_bootstrap
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -505,6 +535,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload JUnit report
+        id: deep_upload_junit
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -514,6 +545,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload lane Playwright JSON results
+        id: deep_upload_results
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -523,6 +555,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload Deep E2E taxonomy
+        id: deep_upload_taxonomy
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -532,6 +565,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload lane coverage manifest
+        id: deep_upload_coverage
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -541,6 +575,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload lane cancellation audit
+        id: deep_upload_audit
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -573,6 +608,55 @@ jobs:
       - name: Remove isolated namespace
         if: always()
         run: bash scripts/ci/browser-step-isolated.sh cleanup
+
+      - name: Verify Deep producer shadow receipt
+        id: deep_shadow_finish
+        if: ${{ always() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') && needs.select-deep-lanes.outputs.scope == 'full' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          SHADOW_EVENT: ${{ github.event_name }}
+          SHADOW_SCOPE: ${{ needs.select-deep-lanes.outputs.scope }}
+          SHADOW_MATRIX: ${{ needs.select-deep-lanes.outputs.matrix }}
+          SHADOW_LANE: ${{ matrix.lane }}
+          SHADOW_SUFFIX: ${{ matrix.artifact_suffix }}
+          SHADOW_START_OUTCOME: ${{ steps.deep_shadow_start.outcome }}
+          SHADOW_START_SHA: ${{ steps.deep_shadow_start.outputs.start_sha256 }}
+          SHADOW_PRE_OUTCOME: ${{ steps.deep_shadow_prepare.outcome }}
+          SHADOW_PRE_SHA: ${{ steps.deep_shadow_prepare.outputs.snapshot_sha256 }}
+          SHADOW_BOOTSTRAP_CAPTURE_OUTCOME: ${{ steps.bootstrap_diagnostics.outcome }}
+          SHADOW_TEST_OUTCOME: ${{ steps.deep_tests.outcome }}
+          SHADOW_BOOTSTRAP_OUTCOME: ${{ steps.deep_upload_bootstrap.outcome }}
+          SHADOW_BOOTSTRAP_ID: ${{ steps.deep_upload_bootstrap.outputs.artifact-id }}
+          SHADOW_BOOTSTRAP_DIGEST: ${{ steps.deep_upload_bootstrap.outputs.artifact-digest }}
+          SHADOW_JUNIT_OUTCOME: ${{ steps.deep_upload_junit.outcome }}
+          SHADOW_JUNIT_ID: ${{ steps.deep_upload_junit.outputs.artifact-id }}
+          SHADOW_JUNIT_DIGEST: ${{ steps.deep_upload_junit.outputs.artifact-digest }}
+          SHADOW_RESULTS_OUTCOME: ${{ steps.deep_upload_results.outcome }}
+          SHADOW_RESULTS_ID: ${{ steps.deep_upload_results.outputs.artifact-id }}
+          SHADOW_RESULTS_DIGEST: ${{ steps.deep_upload_results.outputs.artifact-digest }}
+          SHADOW_TAXONOMY_OUTCOME: ${{ steps.deep_upload_taxonomy.outcome }}
+          SHADOW_TAXONOMY_ID: ${{ steps.deep_upload_taxonomy.outputs.artifact-id }}
+          SHADOW_TAXONOMY_DIGEST: ${{ steps.deep_upload_taxonomy.outputs.artifact-digest }}
+          SHADOW_COVERAGE_OUTCOME: ${{ steps.deep_upload_coverage.outcome }}
+          SHADOW_COVERAGE_ID: ${{ steps.deep_upload_coverage.outputs.artifact-id }}
+          SHADOW_COVERAGE_DIGEST: ${{ steps.deep_upload_coverage.outputs.artifact-digest }}
+          SHADOW_AUDIT_OUTCOME: ${{ steps.deep_upload_audit.outcome }}
+          SHADOW_AUDIT_ID: ${{ steps.deep_upload_audit.outputs.artifact-id }}
+          SHADOW_AUDIT_DIGEST: ${{ steps.deep_upload_audit.outputs.artifact-digest }}
+        run: node scripts/ci/generate-deep-producer-receipt.mjs finish
+
+      - name: Upload Deep producer shadow receipt
+        if: ${{ always() && !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'push') && needs.select-deep-lanes.outputs.scope == 'full' && steps.deep_shadow_finish.outcome == 'success' && steps.deep_shadow_finish.outputs.receipt_ready == 'true' }}
+        continue-on-error: true
+        timeout-minutes: 1
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: deep-producer-receipt-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/deep-producer-shadow-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.lane }}/producer-receipt.json
+          retention-days: 14
+          if-no-files-found: error
+          overwrite: false
 
   deep-lane-union-audit:
     name: Deep Lane Union Audit
