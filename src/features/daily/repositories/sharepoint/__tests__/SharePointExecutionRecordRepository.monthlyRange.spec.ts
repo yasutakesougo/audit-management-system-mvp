@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { SpFetchFn } from '@/lib/sp/spLists';
 import { SharePointExecutionRecordRepository } from '../SharePointExecutionRecordRepository';
 import { __clearDailyRecordSchemaResolverCachesForTests } from '../modules/SchemaResolver';
 
@@ -9,10 +10,7 @@ type Row = {
   Status: string;
 };
 
-const ok = (body: unknown) => ({
-  ok: true,
-  json: async () => body,
-});
+const ok = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, statusText: 'OK' });
 
 const row = (id: number, userId: string, date: string, status = 'completed'): Row => ({
   Id: id,
@@ -32,9 +30,9 @@ const isRangeQuery = (url: string): boolean => {
 };
 
 const createRepo = (
-  pages: (url: string, init?: RequestInit) => Promise<{ ok: boolean; json: () => Promise<unknown> }>,
+  pages: SpFetchFn,
 ) => {
-  const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+  const spFetch = vi.fn<SpFetchFn>(async (url, init) => {
     if (url.includes('lists?$select=Title') || url.includes('/fields')) return ok({ value: [] });
     if (isRangeQuery(url)) return pages(url, init);
     return ok({ value: [] });
@@ -77,7 +75,7 @@ describe('SharePointExecutionRecordRepository monthly range', () => {
     const { repo } = createRepo(async (url) => {
       const lastId = lastIdOf(url);
       if (lastId === 0) return ok({ value: [row(1, 'U001', '2026-12-01')] });
-      return { ok: false, status: 500, statusText: 'Server Error', json: async () => ({}) };
+      return new Response(JSON.stringify({}), { status: 500, statusText: 'Server Error' });
     });
 
     await expect(repo.getCompleteRecordsInRange('U001', '2026-12-01', '2026-12-31'))

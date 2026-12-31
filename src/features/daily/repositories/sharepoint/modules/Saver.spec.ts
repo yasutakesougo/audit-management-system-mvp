@@ -2,8 +2,8 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { SpFetchFn } from '@/lib/sp/spLists';
 import { DailyRecordSaver } from './Saver';
 import { DailyRecordDataAccess } from './DataAccess';
-import type { ResolvedParentFields, ResolvedRowsFields } from '../../constants';
-import type { SaveDailyRecordInput } from '../../../../domain/legacy/DailyRecordRepository';
+import type { ResolvedParentFields, ResolvedRowsFields } from '../constants';
+import type { SaveDailyRecordInput } from '../../../domain/legacy/DailyRecordRepository';
 import * as persistence from '../../../domain/persistence/dailyRecordPersistence';
 
 const jsonResponse = (value: unknown, status = 200): Response =>
@@ -144,6 +144,7 @@ describe('DailyRecordSaver DAILY-RECORD-PERSISTENCE-V1', () => {
       }
 
       if (url.includes('items(42)') && httpMethod === 'MERGE') {
+        if (init?.body == null) throw new Error('Expected MERGE request body');
         parentMerges.push(JSON.parse(String(init.body)));
         return new Response(null, { status: 204 });
       }
@@ -275,6 +276,7 @@ describe('DailyRecordSaver DAILY-RECORD-PERSISTENCE-V1', () => {
         return jsonResponse({ Id: 2000 + childPosts });
       }
       if (url.includes('items(7)') && httpMethod === 'MERGE') {
+        if (init?.body == null) throw new Error('Expected MERGE request body');
         parentMerges.push(JSON.parse(String(init.body)));
         return new Response(null, { status: 204 });
       }
@@ -323,6 +325,7 @@ describe('DailyRecordSaver DAILY-RECORD-PERSISTENCE-V1', () => {
         return jsonResponse({ Id: 901 });
       }
       if (url.includes('items(90)') && httpMethod === 'MERGE') {
+        if (init?.body == null) throw new Error('Expected MERGE request body');
         merges.push(JSON.parse(String(init.body)));
         return new Response(null, { status: 204 });
       }
@@ -416,6 +419,7 @@ describe('DailyRecordSaver DAILY-RECORD-PERSISTENCE-V1', () => {
         return jsonResponse({ Id: 901 });
       }
       if (target.includes('items(10)') && httpMethod === 'MERGE') {
+        if (init?.body == null) throw new Error('Expected MERGE request body');
         merges.push(JSON.parse(String(init.body)));
         return new Response(null, { status: 204 });
       }
@@ -469,6 +473,7 @@ describe('DailyRecordSaver DAILY-RECORD-PERSISTENCE-V1', () => {
         return jsonResponse({ Id: 901 });
       }
       if (target.includes('items(10)') && httpMethod === 'MERGE') {
+        if (init?.body == null) throw new Error('Expected MERGE request body');
         merges.push(JSON.parse(String(init.body)));
         return new Response(null, { status: 204 });
       }

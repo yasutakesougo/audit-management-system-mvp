@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { SpFetchFn } from '@/lib/sp/spLists';
 import {
   SharePointExecutionRecordRepository,
 } from '../SharePointExecutionRecordRepository';
@@ -23,12 +24,7 @@ describe('SharePointExecutionRecordRepository - Cross-User Contamination Regress
     'ParentID',
   ]));
 
-  const okBody = (body: unknown) => ({
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    json: async () => body,
-  });
+  const okBody = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, statusText: 'OK' });
 
   function pagedValue<T extends { Id?: unknown }>(url: string, items: T[]): { value: T[] } {
     const decoded = decodeURIComponent(url);
@@ -54,7 +50,7 @@ describe('SharePointExecutionRecordRepository - Cross-User Contamination Regress
       ParentID?: number;
     }>;
   }) => {
-    const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const spFetch = vi.fn<SpFetchFn>(async (url, init) => {
       const decoded = decodeURIComponent(String(url));
       const method = (init?.method || 'GET').toUpperCase();
 
@@ -136,6 +132,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Contamination Regress
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'completed',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
     await repo.upsertRecord(draft);
 
