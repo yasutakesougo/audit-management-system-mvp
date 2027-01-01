@@ -28,12 +28,12 @@ jobs:
       E2E_FEATURE_SCHEDULE_WEEK_MONTH_TAB: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.head_ref || github.ref }}
       - name: Detect changes (paths-filter)
         id: changes
-        uses: dorny/paths-filter@v3
+        uses: dorny/paths-filter@v4
         with:
           filters: |
             playwright:
@@ -70,7 +70,7 @@ jobs:
               - 'vitest.config.*'
               - '.github/workflows/test.yml'
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: "npm"
@@ -119,7 +119,7 @@ jobs:
           PERF_EVIDENCE: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-smoke.json
       - name: Upload isolated quality-smoke evidence
         if: always() && (steps.playwright_e2e.outcome == 'success' || steps.playwright_e2e.outcome == 'failure')
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: quality-isolated-quality-smoke
           path: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-smoke.json
@@ -134,7 +134,7 @@ jobs:
           PERF_EVIDENCE: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-a11y.json
       - name: Upload isolated quality-a11y evidence
         if: always() && (steps.a11y_ci_integration.outcome == 'success' || steps.a11y_ci_integration.outcome == 'failure')
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: quality-isolated-quality-a11y
           path: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/quality-a11y.json
@@ -149,7 +149,7 @@ jobs:
           PERF_EVIDENCE: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
       - name: Upload isolated perf evidence
         if: always() && (steps.isolated_perf.outcome == 'success' || steps.isolated_perf.outcome == 'failure')
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: quality-isolated-perf
           path: ${{ runner.temp }}/quality-${{ github.run_id }}-${{ github.run_attempt }}/perf.json
@@ -216,7 +216,7 @@ jobs:
 
       - name: Upload quality completion artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: quality-cancel-audit-${{ github.run_number }}-${{ github.run_attempt }}
           path: quality-cancel-audit.json
@@ -238,9 +238,9 @@ jobs:
       E2E_FEATURE_SCHEDULE_WEEK_MONTH_TAB: "1"
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: "npm"
@@ -309,7 +309,7 @@ jobs:
 
       - name: Upload quality_extended completion artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: quality-extended-cancel-audit-${{ github.run_number }}-${{ github.run_attempt }}
           path: quality-extended-cancel-audit.json
@@ -341,7 +341,7 @@ jobs:
           PERF_EVIDENCE: ${{ runner.temp }}/${{ github.run_id }}-${{ github.run_attempt }}/canary.json
       - name: Upload sanitized Canary evidence
         if: always() && steps.isolated_canary.outcome != 'skipped'
-        uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: canary-isolated-evidence
           path: ${{ runner.temp }}/${{ github.run_id }}-${{ github.run_attempt }}/canary.json
@@ -359,7 +359,7 @@ jobs:
       E2E_FEATURE_SCHEDULE_WEEK_MONTH_TAB: '1'
     steps:
     - name: Checkout
-      uses: actions/checkout@v4
+      uses: actions/checkout@v5
       with:
         ref: ${{ github.sha }}
     - name: Configure manual offline runtime
@@ -388,7 +388,7 @@ jobs:
         VITE_TELEMETRY_URL=
         OFFLINE_ENV
     - name: Setup Node
-      uses: actions/setup-node@v4
+      uses: actions/setup-node@v5
       with:
         node-version: 24
         cache: npm
@@ -483,7 +483,7 @@ jobs:
         npx playwright test tests/e2e/a11y-complex-page.spec.ts --project=chromium --reporter=line
     - name: Upload a11y test artifacts
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: a11y-test-results
         path: |
@@ -492,7 +492,7 @@ jobs:
         if-no-files-found: warn
     - name: Upload a11y baseline (json)
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: a11y-baseline
         path: test-results/a11y-baseline/**/*.json
@@ -512,7 +512,7 @@ jobs:
         exit "$summary_status"
     - name: Upload perf summary artifact
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: perf-summary
         path: |
@@ -581,7 +581,7 @@ jobs:
         echo '```' >> $GITHUB_STEP_SUMMARY
     - name: Upload quality completion artifact
       if: always()
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v6
       with:
         name: quality-cancel-audit-${{ github.run_number }}-${{ github.run_attempt }}
         path: quality-cancel-audit.json
