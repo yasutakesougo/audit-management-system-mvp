@@ -254,7 +254,14 @@ export async function setupSharePointStubs(page: Page, options: SetupSharePointS
         // Simple extraction of InternalName from XML if possible, but for now just mock success
         // Actually, the app usually sends XML like <Field Name="InternalName" ... />
         const body = parseRequestBody(request);
-        const schemaXml = (typeof body === 'string') ? body : (body?.parameters?.SchemaXml || body?.parameters?.schemaXml || '');
+        const parameters = typeof body === 'object' && body !== null && 'parameters' in body
+          ? body.parameters : undefined;
+        const upper = typeof parameters === 'object' && parameters !== null && 'SchemaXml' in parameters
+          ? parameters.SchemaXml : undefined;
+        const lower = typeof parameters === 'object' && parameters !== null && 'schemaXml' in parameters
+          ? parameters.schemaXml : undefined;
+        const schemaXml = typeof body === 'string' ? body : (upper || lower || '');
+        if (typeof schemaXml !== 'string') throw new TypeError('Expected SchemaXml string');
         const nameMatch = schemaXml.match(/Name=["']([^"']+)["']/i);
         if (nameMatch) {
           dynamicFields.get(match.key)!.add(nameMatch[1]);

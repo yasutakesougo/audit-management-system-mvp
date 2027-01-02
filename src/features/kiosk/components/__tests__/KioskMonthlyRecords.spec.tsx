@@ -5,6 +5,8 @@ import { getScheduleKey } from '@/features/daily';
 import type { ExecutionRecord } from '@/features/daily/domain/executionRecordTypes';
 import { KioskMonthlyRecords } from '../KioskMonthlyRecords';
 
+type ReadRecords = NonNullable<Parameters<typeof KioskMonthlyRecords>[0]['readRecords']>;
+
 const tokyoMonth = (date = new Date()): string => new Intl.DateTimeFormat('sv-SE', {
   timeZone: 'Asia/Tokyo',
   year: 'numeric',
@@ -57,7 +59,7 @@ describe('KioskMonthlyRecords', () => {
     const month = tokyoMonth();
     const newerDay = dayInMonth(month, 9);
     const olderDay = dayInMonth(month, 1);
-    const readRecords = vi.fn(async () => [record({
+    const readRecords = vi.fn<ReadRecords>(async () => [record({
       date: newerDay,
       id: `${newerDay}-U001-slot-1`,
       recordedAt: `${newerDay}T01:00:00.000Z`,
@@ -251,7 +253,7 @@ describe('KioskMonthlyRecords', () => {
 
   it('does not read for a different user until that user opens monthly records', async () => {
     const user = userEvent.setup();
-    const readRecords = vi.fn(async () => []);
+    const readRecords = vi.fn<ReadRecords>(async () => []);
     const view = render(<KioskMonthlyRecords userId="U001" userName="山田" readRecords={readRecords} />);
 
     view.rerender(<KioskMonthlyRecords userId="U002" userName="佐藤" readRecords={readRecords} />);
