@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlanPatchForPlan } from '@/domain/isp/planPatch';
 import { mapPlanPatchToTodayActionSource } from '../planPatchToTodayActionMapper';
 
@@ -21,6 +21,17 @@ function makePatch(overrides: Partial<PlanPatchForPlan> = {}): PlanPatchForPlan 
 }
 
 describe('mapPlanPatchToTodayActionSource', () => {
+  beforeEach(() => {
+    // isPlanPatchOverdue compares UTC calendar days. Freeze only Date so the
+    // pending and overdue fixtures never depend on the day CI happens to run.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-04-12T12:00:00.000Z'));
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('maps a pending patch into Today navigate action', () => {
     const result = mapPlanPatchToTodayActionSource({
       patch: makePatch(),
@@ -48,14 +59,31 @@ describe('mapPlanPatchToTodayActionSource', () => {
     expect(result.title).toContain('期限超過');
   });
 
+  it.each([
+    ['2026-12-30T23:59:59.999Z', '計画更新'],
+    ['2026-12-31T23:59:59.999Z', '計画更新'],
+    ['2027-01-01T00:00:00.000Z', '更新期限超過'],
+  ])('uses UTC calendar-day deadline semantics at %s', (now, expectedTitle) => {
+    vi.setSystemTime(new Date(now));
+    const result = mapPlanPatchToTodayActionSource({
+      patch: makePatch(),
+      userId: 'U001',
+      userName: '山田太郎',
+    });
+
+    expect(result.title).toContain(expectedTitle);
+  });
+
   it('maps confirmed status and trims fallback displayName for boundary cases', () => {
     const result = mapPlanPatchToTodayActionSource({
-      patch: makePatch({ status: 'confirmed' }),
+      patch: makePatch({ status: 'confirmed', dueAt: '2026-04-01' }),
       userId: 'U001',
       userName: '   ',
     });
 
     expect(result.isCompleted).toBe(true);
+    expect(result.title).toContain('計画更新');
+    expect(result.title).not.toContain('更新期限超過');
     expect((result.payload as { userName: string }).userName).toBe('U001');
   });
 });

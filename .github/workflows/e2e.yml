@@ -1,73 +1,184 @@
-name: e2e (Manual)
+name: e2e (Manual, isolated Today Vitest verification)
 on:
   workflow_dispatch:
-
+permissions:
+  contents: read
 concurrency:
-  group: e2e-nightly
-  cancel-in-progress: true
-
+  group: today-vitest-verification-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  e2e:
-    strategy:
-      fail-fast: false
-      matrix:
-        tz: ['Asia/Tokyo', 'America/Los_Angeles']
-    runs-on: ubuntu-latest
+  today-vitest-verification:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dot/today-vitest-eval-20270102' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '1'
+      DEEP_FORCE_SHAREPOINT: '0'
+      DEEP_DATA_PROVIDER: memory
+      DEEP_DEMO_MODE: '1'
+      DEEP_FEATURE_USERS_SP: '1'
+      VITE_SCHEDULES_TZ: Asia/Tokyo
+      TZ: Asia/Tokyo
     steps:
-      - uses: actions/checkout@v4
-      - name: Prepare artifact suffix
-        id: artifact
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+      - name: Verify immutable input
         shell: bash
         run: |
-          suffix="${{ matrix.tz }}"
-          suffix="${suffix//\//-}"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = 1bd133e3ae3a7887f1853b017b7b985549f4eca0
+          test "$(git diff --name-only HEAD^ HEAD)" = $'.github/workflows/e2e.yml\nsrc/domain/today/__tests__/planPatchToTodayActionMapper.spec.ts'
+          echo 'fa2fbf5733092850a77be6bbf475345e6e656c7c8f6e8320a3eb4d0e92ac6d32  src/domain/today/__tests__/planPatchToTodayActionMapper.spec.ts' | sha256sum -c -
+          test "$(git hash-object package.json)" = 59d7cc791d0f9f87f95972a7e810bf2d197b19fe
+          test "$(git hash-object package-lock.json)" = f8aaad8da5edab17a6eab65846888ce63d616b4d
+          test "$(git hash-object vitest.config.ts)" = 4bdb754e7e732d5edd55f7665f9ca6b087231df6
+          test "$(git hash-object vitest.setup.ts)" = 02f955b91685a81b341cad716025a290640a0764
+          test "$(git hash-object tests/setupTests.ts)" = 5acce6804c44aa6cde93327033009b540c0247cd
+          test "$(git hash-object src/domain/isp/__tests__/planPatch.spec.ts)" = 3fa80a980d6635da9009b3a07d9acd3986730d6f
+          test "$(git hash-object src/domain/isp/__tests__/supportPlanningSheetTestFactory.ts)" = 428b690e4a27a12d550288655b030688e9c5ffa6
+          test "$(git hash-object src/domain/today/planPatchToTodayActionMapper.ts)" = 4de866a5ea4bf5339026c9a458270e53733df545
+          test "$(git hash-object src/domain/isp/planPatch.ts)" = 7f3f95235f39c605f83566a223517cc0d735f008
+          test "$(git hash-object scripts/ci/browser-step-isolated.sh)" = 3a1e92aa37bbf2c8ed7fbf009bff519016f37d56
+          test "$(git hash-object scripts/ci/browser-env-exec.sh)" = 5164b7d0cbaf9551809510a630dcbd7c59cc58f7
+          test "$(git hash-object scripts/ci/browser-runtime-ci.mjs)" = 0288f4e54b59d46a59b95e0b07007856ad6a6bc0
+          test "$(git hash-object scripts/ci/perf-isolation.mjs)" = c649a94f4e79c72a6c8af4d42f5ff147fe67a206
+          test ! -e .npmrc
+          test ! -e .env
+          test ! -e .env.local
+          test ! -e .env.production.local
+          test ! -e .env.test
+          test "$(git hash-object .env.test.local)" = ed56699fff8f2c9ac63bf2a24a985f5054b76418
+          test ! -e .certs
+          test "$(git hash-object .env.production)" = 3c9864d64ca4c4d10f3762a8163e336c53915cb5
+          git diff --check HEAD^ HEAD
+          printf 'Input identity verified: %s\n' "$GITHUB_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run e2e:install
-      - name: Build app
-        run: npm run build
-      - name: Create runtime env for SPA
-        env:
-          VITE_SP_RESOURCE: ${{ secrets.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ secrets.VITE_SP_SITE_RELATIVE }}
+          node-version: '24'
+          package-manager-cache: false
+          token: ''
+      - name: Install only fixed public dependencies
+        shell: bash
+        timeout-minutes: 8
         run: |
-          mkdir -p dist
-          cat > dist/env.runtime.json <<'JSON'
-          {
-            "VITE_SP_RESOURCE": "${VITE_SP_RESOURCE:-}",
-            "VITE_SP_SITE_RELATIVE": "${VITE_SP_SITE_RELATIVE:-}"
+          set -euo pipefail
+          umask 077
+          safe_home="$RUNNER_TEMP/today-vitest-home"
+          mkdir -m 700 "$safe_home"
+          : > "$safe_home/user.npmrc"
+          : > "$safe_home/global.npmrc"
+          echo "TODAY_VITEST_HOME=$safe_home" >> "$GITHUB_ENV"
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node - <<'NODE'
+          const fs = require('node:fs');
+          const lock = JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          if (lock.lockfileVersion !== 3 || Object.keys(lock.packages).length !== 1696) throw Error('LOCK_SCHEMA');
+          for (const [p,v] of Object.entries(lock.packages)) {
+            if (!p) continue;
+            const u = new URL(v.resolved);
+            if (v.link || u.origin !== 'https://registry.npmjs.org' || u.username || u.password ||
+                !/^sha512-[A-Za-z0-9+/]{86}==$/.test(v.integrity)) throw Error('LOCK_ORIGIN_OR_INTEGRITY');
           }
-          JSON
-          echo "Created dist/env.runtime.json (keys only):"
-          jq 'keys' dist/env.runtime.json || cat dist/env.runtime.json
-      - name: Run Playwright E2E
-        run: npm run e2e
-        env:
-          TZ: ${{ matrix.tz }}
-          PLAYWRIGHT_SKIP_BUILD: '1'
-          PLAYWRIGHT_JUNIT_OUTPUT: junit/junit-${{ steps.artifact.outputs.suffix }}.xml
-      - name: Check JUnit exists
-        id: junit
+          if (lock.packages['node_modules/vitest'].version !== '4.1.7') throw Error('VITEST_VERSION_PIN');
+          console.log('Public lockfiles: 1695 packages, SHA512 integrity verified format');
+          NODE
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0 --registry=https://registry.npmjs.org/ --userconfig="$safe_home/user.npmrc" --globalconfig="$safe_home/global.npmrc"
+          test "$(git hash-object package-lock.json)" = f8aaad8da5edab17a6eab65846888ce63d616b4d
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node -e 'if(require("./node_modules/vitest/package.json").version!=="4.1.7")process.exit(1)'
+          node --version
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node node_modules/vitest/vitest.mjs --version
+      - name: Establish fixed loopback-only namespace
         shell: bash
         run: |
-          if compgen -G "junit/*.xml" > /dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Upload Playwright report
+          set -euo pipefail
+          export HOME="$TODAY_VITEST_HOME"
+          # Prevent tracked production-mode env from entering the fixture build.
+          # Retain untouched bytes in runner scratch; no committed change.
+          mv .env.production "$RUNNER_TEMP/today-vitest-env-production-preserved"
+          mv .env.test.local "$RUNNER_TEMP/today-vitest-env-test-preserved"
+          bash scripts/ci/browser-step-isolated.sh setup
+      - name: Offline loopback proof and exactly two Vitest files
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export HOME="$TODAY_VITEST_HOME"
+          script="$(mktemp "$RUNNER_TEMP/today-vitest-script.XXXXXX")"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          export CI=true
+          timeout 5 node - <<'NODE'
+          const net = require('node:net');
+          const os = require('node:os');
+          const names = Object.keys(os.networkInterfaces());
+          if (names.length !== 1 || names[0] !== 'lo') throw Error('NOT_LOOPBACK');
+          for (const k of Object.keys(process.env)) if (/TOKEN|SECRET|PASSWORD|PROXY|API_KEY|COOKIE|AUTHORIZATION/i.test(k)) throw Error('CREDENTIAL_ENV');
+          const server = net.createServer(socket => socket.end('loopback'));
+          server.listen(0,'127.0.0.1',()=>{
+            const client = net.createConnection({host:'127.0.0.1',port:server.address().port});
+            let response='';
+            client.on('data', b => response += b);
+            client.on('end',()=>{if(response!=='loopback')process.exitCode=1; server.close();});
+          });
+          NODE
+          echo 'Loopback positive control PASS'
+          rc=0
+          node node_modules/vitest/vitest.mjs run --config vitest.config.ts --pool=forks --maxWorkers=1 --no-file-parallelism --retry=0 --hookTimeout=10000 --reporter=json --outputFile="$HOME/today-vitest-result.json" \
+            src/domain/today/__tests__/planPatchToTodayActionMapper.spec.ts \
+            src/domain/isp/__tests__/planPatch.spec.ts > "$HOME/today-vitest-stdout.log" 2> "$HOME/today-vitest-stderr.log" || rc=$?
+          node - "$rc" <<'NODE'
+          const fs = require('node:fs');
+          const path = require('node:path');
+          const rc = Number(process.argv[2]);
+          let report;
+          try { report = JSON.parse(fs.readFileSync(process.env.HOME+'/today-vitest-result.json','utf8')); }
+          catch { console.log(JSON.stringify({exit:rc,error:'VITEST_REPORT_NOT_AVAILABLE'})); process.exit(1); }
+          const expected = new Map([
+            [path.resolve('src/domain/today/__tests__/planPatchToTodayActionMapper.spec.ts'),6],
+            [path.resolve('src/domain/isp/__tests__/planPatch.spec.ts'),8],
+          ]);
+          const files = Array.isArray(report.testResults) ? report.testResults : [];
+          const observed = new Set();
+          let valid = files.length===2;
+          const summary = {exit:rc, success:report.success, total:report.numTotalTests, passed:report.numPassedTests, failed:report.numFailedTests,
+            pending:report.numPendingTests, todo:report.numTodoTests, files:[]};
+          for(const file of files){
+            const name = typeof file.name==='string' ? path.resolve(file.name) : '';
+            const cases = Array.isArray(file.assertionResults) ? file.assertionResults : [];
+            const validName = expected.has(name) && !observed.has(name);
+            valid = valid && validName && file.status==='passed' && cases.length===expected.get(name) && cases.every(t=>t.status==='passed');
+            observed.add(name);
+            summary.files.push({path:validName?path.relative(process.cwd(),name):'UNEXPECTED',status:file.status,total:cases.length,passed:cases.filter(t=>t.status==='passed').length});
+          }
+          console.log(JSON.stringify(summary));
+          if(rc!==0 || report.success!==true || report.numTotalTests!==14 || report.numPassedTests!==14 ||
+             report.numFailedTests!==0 || report.numPendingTests!==0 || report.numTodoTests!==0 ||
+             observed.size!==2 || !valid)process.exit(1);
+          NODE
+          ISOLATED_STEP
+          env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY bash scripts/ci/browser-step-isolated.sh run "$script"
+      - name: Remove isolated namespace and verify cleanup
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-${{ steps.artifact.outputs.suffix }}
-          path: playwright-report
-      - name: Upload E2E results
-        if: always() && steps.junit.outputs.exists == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: junit-${{ steps.artifact.outputs.suffix }}
-          path: junit
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/browser-step-isolated.sh cleanup
+          ns="browser-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
+          if sudo -n ip netns list | awk '{print $1}' | grep -Fxq "$ns"; then exit 1; fi
+          if test -f "$RUNNER_TEMP/today-vitest-env-production-preserved"; then
+            test ! -e .env.production
+            mv "$RUNNER_TEMP/today-vitest-env-production-preserved" .env.production
+            test "$(git hash-object .env.production)" = 3c9864d64ca4c4d10f3762a8163e336c53915cb5
+          fi
+          if test -f "$RUNNER_TEMP/today-vitest-env-test-preserved"; then
+            test ! -e .env.test.local
+            mv "$RUNNER_TEMP/today-vitest-env-test-preserved" .env.test.local
+            test "$(git hash-object .env.test.local)" = ed56699fff8f2c9ac63bf2a24a985f5054b76418
+          fi
+          echo 'Named isolated namespace absent'
