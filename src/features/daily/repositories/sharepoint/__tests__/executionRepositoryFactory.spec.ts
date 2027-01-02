@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SpFetchFn } from '@/lib/sp/spLists';
 
 const envState = {
   isDev: false,
@@ -132,12 +133,12 @@ describe('executionRepositoryFactory', () => {
 
   it('forwards batched lookup through the sharepoint adapter', async () => {
     envState.forceSharePoint = true;
-    const spFetch = vi.fn(async (url: string) => {
+    const spFetch = vi.fn<SpFetchFn>(async (url) => {
       const decoded = decodeURIComponent(String(url));
       if (decoded.includes('$filter=') && decoded.includes('ID gt')) {
-        return { ok: true, status: 200, statusText: 'OK', json: async () => ({ value: [] }) };
+        return new Response(JSON.stringify({ value: [] }), { status: 200, statusText: 'OK' });
       }
-      return { ok: true, status: 200, statusText: 'OK', json: async () => ({ value: [] }) };
+      return new Response(JSON.stringify({ value: [] }), { status: 200, statusText: 'OK' });
     });
     const getFields = vi.fn(async () => new Set([
       'Title',

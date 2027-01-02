@@ -909,6 +909,9 @@ describe('useExecutionRecord', () => {
       scheduleItemId: 'slot-1',
       status: 'completed',
       triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-05-07T09:00:00.000Z',
     };
     mockGetRecord.mockResolvedValue(userARecord);
 
@@ -966,6 +969,8 @@ describe('useExecutionRecord', () => {
       status: 'completed',
       triggeredBipIds: [],
       memo: 'stored',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-05-07T09:00:00.000Z',
     };
     let classifyCount = 0;
     classifyLookup = async (_date, userIds) => {
@@ -1018,6 +1023,9 @@ describe('useExecutionRecord', () => {
       scheduleItemId: 'slot-1',
       status: 'completed',
       triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-05-07T09:00:00.000Z',
     };
     classifyLookup = async (_date, userIds) =>
       userIds[0] === 'user-A'
