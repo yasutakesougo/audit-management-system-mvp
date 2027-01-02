@@ -1,73 +1,214 @@
-name: e2e (Manual)
+name: e2e (Manual, isolated #2661 S4 and Nurse verification)
 on:
   workflow_dispatch:
-
+permissions:
+  contents: read
 concurrency:
-  group: e2e-nightly
-  cancel-in-progress: true
-
+  group: audit-2661-s4-nurse-eval-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  e2e:
-    strategy:
-      fail-fast: false
-      matrix:
-        tz: ['Asia/Tokyo', 'America/Los_Angeles']
-    runs-on: ubuntu-latest
+  s4-nurse-verification:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dot/audit-2661-s4-nurse-eval-20270102' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      BROWSER_CI_PROFILE: deep
+      DEEP_SKIP_SHAREPOINT: '1'
+      DEEP_FORCE_SHAREPOINT: '0'
+      DEEP_DATA_PROVIDER: memory
+      DEEP_DEMO_MODE: '1'
+      DEEP_FEATURE_USERS_SP: '1'
+      VITE_SCHEDULES_TZ: Asia/Tokyo
+      TZ: Asia/Tokyo
     steps:
-      - uses: actions/checkout@v4
-      - name: Prepare artifact suffix
-        id: artifact
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+          submodules: false
+      - name: Verify immutable input
         shell: bash
         run: |
-          suffix="${{ matrix.tz }}"
-          suffix="${suffix//\//-}"
-          echo "suffix=$suffix" >> "$GITHUB_OUTPUT"
-      - uses: actions/setup-node@v4
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^)" = f64a0d2e9a71cb703f7d888aaa93c61653198376
+          test "$(git diff --name-only HEAD^ HEAD)" = $'.github/workflows/e2e.yml\nsrc/app/routes/__tests__/recordRoutes.spec.tsx\nsrc/auth/__tests__/useAuth.spec.ts\nsrc/features/daily/hooks/__tests__/useExecutionRecord.spec.ts\nsrc/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.crossUserMatrix.spec.ts\nsrc/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.crossUserReproduction.spec.ts\nsrc/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.monthlyRange.spec.ts\nsrc/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.spec.ts\nsrc/features/daily/repositories/sharepoint/__tests__/executionRepositoryFactory.spec.ts\nsrc/features/daily/repositories/sharepoint/modules/Saver.spec.ts\nsrc/features/diagnostics/health/__tests__/readOnlyPage.spec.tsx\nsrc/features/kiosk/components/__tests__/KioskMonthlyRecords.spec.tsx\nsrc/features/kiosk/components/__tests__/KioskProcedureDetailScreen.crossUserIsolation.spec.tsx\nsrc/features/kiosk/components/__tests__/KioskProcedureDetailScreen.p2StaleSaveOwnership.spec.tsx\nsrc/features/kiosk/components/__tests__/KioskProcedureDetailScreen.p2StrictFix.spec.tsx\nsrc/features/kiosk/components/__tests__/KioskProcedureDetailScreen.spec.tsx\nsrc/features/kiosk/hooks/__tests__/useDailyProcedureFlowPreview.spec.ts\ntests/e2e/_helpers/setupSharePointStubs.ts\ntests/unit/diagnosticReadonly.vite.spec.ts'
+          echo 'ba4c7e1bf69c9283202280a103d1cb3e2c5b01d13c3e834ba3205821f1e42f73  tests/e2e/nurse-dashboard-happy-path.spec.ts' | sha256sum -c -
+          test "$(git hash-object tests/e2e/cross-module-issues.spec.ts)" = 462abc8cbe542b5ff04b64441ed2882b02c6aa0a
+          test "$(git hash-object src/app/routes/__tests__/recordRoutes.spec.tsx)" = 65c68de9e38ce1f6c890b5e8ae33aabf54c89bd2
+          test "$(git hash-object src/auth/__tests__/useAuth.spec.ts)" = dcb50c52009e2e40f67661e70c16131d222cfa99
+          test "$(git hash-object src/features/daily/hooks/__tests__/useExecutionRecord.spec.ts)" = 8412e55e682c4f84fa327c83c9d3294ba419adeb
+          test "$(git hash-object src/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.crossUserMatrix.spec.ts)" = 5672beaa704eb9d59254191efa56a14512ad9ece
+          test "$(git hash-object src/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.crossUserReproduction.spec.ts)" = 6e0333e8ebccc2f1ba59266640a0a87d539b55a5
+          test "$(git hash-object src/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.monthlyRange.spec.ts)" = be77d3377e4bf1e7f03abdc719ffe101eba85371
+          test "$(git hash-object src/features/daily/repositories/sharepoint/__tests__/SharePointExecutionRecordRepository.spec.ts)" = fa2d5b8adef28cc45132b0746e6f3aec499a101a
+          test "$(git hash-object src/features/daily/repositories/sharepoint/__tests__/executionRepositoryFactory.spec.ts)" = d4f42fa4f2bd8d7753d4dc3966c09ffb4777abef
+          test "$(git hash-object src/features/daily/repositories/sharepoint/modules/Saver.spec.ts)" = 549da7d75bbb340995dda0eee615583cd7942dc6
+          test "$(git hash-object src/features/diagnostics/health/__tests__/readOnlyPage.spec.tsx)" = 4cdcfe3a36a53b2ad905834235bf93cb41317f8e
+          test "$(git hash-object src/features/kiosk/components/__tests__/KioskMonthlyRecords.spec.tsx)" = ce13781da7a4456b2e46285365ea8ade127591f7
+          test "$(git hash-object src/features/kiosk/components/__tests__/KioskProcedureDetailScreen.crossUserIsolation.spec.tsx)" = fd3e380e88a60b1b7bae27885f670e51a537b39e
+          test "$(git hash-object src/features/kiosk/components/__tests__/KioskProcedureDetailScreen.p2StaleSaveOwnership.spec.tsx)" = 2b29f61d88c70cbc211b64479c35b9075c1d6700
+          test "$(git hash-object src/features/kiosk/components/__tests__/KioskProcedureDetailScreen.p2StrictFix.spec.tsx)" = 3dc54776f8e4e7a55b1bac701260c55dc688b7bb
+          test "$(git hash-object src/features/kiosk/components/__tests__/KioskProcedureDetailScreen.spec.tsx)" = 1ba7ba778beb32faa6c5de4c0d2e23d36e3d0109
+          test "$(git hash-object src/features/kiosk/hooks/__tests__/useDailyProcedureFlowPreview.spec.ts)" = 2f7c63f8361aa23c76a355990a33876c29a75efe
+          test "$(git hash-object tests/e2e/_helpers/setupSharePointStubs.ts)" = 9e67dfe8537ff95c1c3e77f9f85705b9774a1c64
+          test "$(git hash-object tests/unit/diagnosticReadonly.vite.spec.ts)" = 284bd5f34d9b281b488d0ca6c4a7adfb090dfff9
+          test "$(git hash-object .env.test.local)" = ed56699fff8f2c9ac63bf2a24a985f5054b76418
+          test "$(git hash-object package.json)" = 59d7cc791d0f9f87f95972a7e810bf2d197b19fe
+          test "$(git hash-object package-lock.json)" = f8aaad8da5edab17a6eab65846888ce63d616b4d
+          test "$(git hash-object playwright.config.ts)" = 7596655be314812e444f81cd385e3704f711fb16
+          test "$(git hash-object playwright.deep.config.ts)" = e01729575f611812a74d161908526eef4bac4a91
+          test "$(git hash-object scripts/ci/browser-step-isolated.sh)" = 3a1e92aa37bbf2c8ed7fbf009bff519016f37d56
+          test "$(git hash-object scripts/ci/browser-env-exec.sh)" = 5164b7d0cbaf9551809510a630dcbd7c59cc58f7
+          test "$(git hash-object scripts/ci/browser-runtime-ci.mjs)" = 0288f4e54b59d46a59b95e0b07007856ad6a6bc0
+          test "$(git hash-object scripts/ci/perf-isolation.mjs)" = c649a94f4e79c72a6c8af4d42f5ff147fe67a206
+          test "$(git hash-object vite.ci-loopback.config.ts)" = 45d287c397ce460a50f2e5799484af65e33c7692
+          test ! -e .npmrc
+          test ! -e .env
+          test ! -e .env.local
+          test ! -e .env.production.local
+          test ! -e .certs
+          test "$(git hash-object .env.production)" = 3c9864d64ca4c4d10f3762a8163e336c53915cb5
+          git diff --check HEAD^ HEAD
+          printf 'Input identity verified: %s\n' "$GITHUB_SHA"
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
         with:
-          node-version: 24
-          cache: npm
-      - run: npm ci
-      - run: npm run e2e:install
-      - name: Build app
-        run: npm run build
-      - name: Create runtime env for SPA
-        env:
-          VITE_SP_RESOURCE: ${{ secrets.VITE_SP_RESOURCE }}
-          VITE_SP_SITE_RELATIVE: ${{ secrets.VITE_SP_SITE_RELATIVE }}
+          node-version: '24'
+          package-manager-cache: false
+          token: ''
+      - name: Install only fixed public dependencies and Chromium
+        shell: bash
+        timeout-minutes: 8
         run: |
-          mkdir -p dist
-          cat > dist/env.runtime.json <<'JSON'
-          {
-            "VITE_SP_RESOURCE": "${VITE_SP_RESOURCE:-}",
-            "VITE_SP_SITE_RELATIVE": "${VITE_SP_SITE_RELATIVE:-}"
+          set -euo pipefail
+          umask 077
+          safe_home="$RUNNER_TEMP/nurse-r2-home"
+          mkdir -m 700 "$safe_home"
+          : > "$safe_home/user.npmrc"
+          : > "$safe_home/global.npmrc"
+          echo "NURSE_R2_HOME=$safe_home" >> "$GITHUB_ENV"
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node - <<'NODE'
+          const fs = require('node:fs');
+          const lock = JSON.parse(fs.readFileSync('package-lock.json','utf8'));
+          if (lock.lockfileVersion !== 3 || Object.keys(lock.packages).length !== 1696) throw Error('LOCK_SCHEMA');
+          for (const [p,v] of Object.entries(lock.packages)) {
+            if (!p) continue;
+            const u = new URL(v.resolved);
+            if (v.link || u.origin !== 'https://registry.npmjs.org' || u.username || u.password ||
+                !/^sha512-[A-Za-z0-9+/]{86}==$/.test(v.integrity)) throw Error('LOCK_ORIGIN_OR_INTEGRITY');
           }
-          JSON
-          echo "Created dist/env.runtime.json (keys only):"
-          jq 'keys' dist/env.runtime.json || cat dist/env.runtime.json
-      - name: Run Playwright E2E
-        run: npm run e2e
-        env:
-          TZ: ${{ matrix.tz }}
-          PLAYWRIGHT_SKIP_BUILD: '1'
-          PLAYWRIGHT_JUNIT_OUTPUT: junit/junit-${{ steps.artifact.outputs.suffix }}.xml
-      - name: Check JUnit exists
-        id: junit
+          if (lock.packages['node_modules/@playwright/test'].version !== '1.58.2') throw Error('PLAYWRIGHT_VERSION_PIN');
+          console.log('Public lockfiles: 1695 packages, SHA512 integrity verified format');
+          NODE
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 npm ci --ignore-scripts --no-audit --no-fund --fetch-retries=0 --registry=https://registry.npmjs.org/ --userconfig="$safe_home/user.npmrc" --globalconfig="$safe_home/global.npmrc"
+          test "$(git hash-object package-lock.json)" = f8aaad8da5edab17a6eab65846888ce63d616b4d
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node -e 'if(require("./node_modules/@playwright/test/package.json").version!=="1.58.2")process.exit(1)'
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node node_modules/@playwright/test/cli.js install chromium
+          node --version
+          env -i PATH="$PATH" HOME="$safe_home" LANG=C.UTF-8 node node_modules/@playwright/test/cli.js --version
+      - name: Establish fixed loopback-only namespace
         shell: bash
         run: |
-          if compgen -G "junit/*.xml" > /dev/null; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Upload Playwright report
+          set -euo pipefail
+          export HOME="$NURSE_R2_HOME"
+          # Prevent tracked production-mode env from entering the fixture build.
+          # Retain untouched bytes in runner scratch; no committed change.
+          mv .env.production "$RUNNER_TEMP/nurse-r2-env-production-preserved"
+          mv .env.test.local "$RUNNER_TEMP/nurse-r2-env-test-local-preserved"
+          bash scripts/ci/browser-step-isolated.sh setup
+      - name: Offline build, loopback proof and exactly two named tests
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          export HOME="$NURSE_R2_HOME"
+          script="$(mktemp "$RUNNER_TEMP/nurse-r2-script.XXXXXX")"
+          trap 'rm -f "$script"' EXIT
+          cat > "$script" <<'ISOLATED_STEP'
+          umask 077
+          export CI=true PW_REUSE_SERVER=0 PLAYWRIGHT_SKIP_BUILD=1
+          export PLAYWRIGHT_BASE_URL=http://127.0.0.1:5173 PLAYWRIGHT_WEB_SERVER_URL=http://127.0.0.1:5173
+          export PLAYWRIGHT_WEB_SERVER_COMMAND='node node_modules/vite/bin/vite.js preview --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort'
+          node - <<'NODE'
+          const net = require('node:net');
+          const os = require('node:os');
+          const names = Object.keys(os.networkInterfaces());
+          if (names.length !== 1 || names[0] !== 'lo') throw Error('NOT_LOOPBACK');
+          for (const k of Object.keys(process.env)) if (/TOKEN|SECRET|PASSWORD|PROXY|API_KEY|COOKIE|AUTHORIZATION/i.test(k)) throw Error('CREDENTIAL_ENV');
+          NODE
+          node node_modules/vite/bin/vite.js build --config vite.ci-loopback.config.ts
+          node scripts/ci/browser-runtime-ci.mjs dist dist
+          # Verify the exact preview command once, then stop it. The test starts
+          # its own server under Playwright; never reuse an existing listener.
+          node node_modules/vite/bin/vite.js preview --config vite.ci-loopback.config.ts --host 127.0.0.1 --port 5173 --strictPort > "$HOME/preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true; wait "$preview_pid" 2>/dev/null || true' EXIT
+          node_modules/.bin/wait-on http://127.0.0.1:5173 --timeout 60000
+          node scripts/ci/browser-runtime-ci.mjs served http://127.0.0.1:5173
+          kill "$preview_pid"
+          wait "$preview_pid" || true
+          trap - EXIT
+          node_modules/.bin/wait-on --reverse http://127.0.0.1:5173 --timeout 10000
+          echo 'Offline build, loopback positive, runtime and blocked proxy PASS'
+          rc=0
+          node node_modules/@playwright/test/cli.js test tests/e2e/nurse-dashboard-happy-path.spec.ts tests/e2e/cross-module-issues.spec.ts \
+            --grep 'S4: Cross-Module Alert Integration End-to-End Validation|renders the current observation form without reviving the seeded dashboard or writing records' \
+            --config=playwright.deep.config.ts --project=chromium --workers=1 --retries=0 --repeat-each=1 \
+            --trace=off --reporter=json > "$HOME/r2-result.json" 2> "$HOME/r2-stderr.log" || rc=$?
+          node - "$rc" <<'NODE'
+          const fs = require('node:fs');
+          const rc = Number(process.argv[2]);
+          let report;
+          try { report = JSON.parse(fs.readFileSync(process.env.HOME+'/r2-result.json','utf8')); }
+          catch { console.log(JSON.stringify({exit:rc,error:'PLAYWRIGHT_REPORT_NOT_AVAILABLE'})); process.exit(1); }
+          const stats = report.stats;
+          const specs = [];
+          function visit(suite) { specs.push(...(suite.specs || [])); for (const x of suite.suites || []) visit(x); }
+          for (const suite of report.suites || []) visit(suite);
+          const targets = new Map([
+            ['cross-module-issues.spec.ts', 'S4: Cross-Module Alert Integration End-to-End Validation'],
+            ['nurse-dashboard-happy-path.spec.ts', 'renders the current observation form without reviving the seeded dashboard or writing records']
+          ]);
+          const observed = new Set();
+          let valid = true;
+          const summary = [];
+          for (const spec of specs) {
+            const file = String(spec.file || '').split('/').pop();
+            const title = targets.get(file);
+            const test = spec.tests?.[0];
+            const result = test?.results?.[0];
+            const identity = title !== undefined && title === spec.title && !observed.has(file);
+            if (identity) observed.add(file);
+            const status = result?.status;
+            const skipCause = (test?.annotations || []).some(x => x.type==='skip' && x.description==='No dashboard HUD found for integration validation') ? 'HUD_ABSENT' :
+              (test?.annotations || []).some(x => x.type==='skip' && x.description==='No alerts found for integration validation') ? 'ALERTS_ABSENT' : 'NOT_RECORDED';
+            summary.push({target:identity ? file : 'UNEXPECTED', status:['passed','failed','skipped','timedOut','interrupted'].includes(status)?status:'UNKNOWN',retry:result?.retry,duration:result?.duration,skipCause:status==='skipped'?skipCause:undefined});
+            valid &&= identity && spec.tests?.length===1 && test.projectName==='chromium' && test.expectedStatus==='passed' && test.status==='expected' &&
+              test.results?.length===1 && status==='passed' && result.retry===0 && (result.errors || []).length===0;
+          }
+          console.log(JSON.stringify({exit:rc,expected:stats?.expected,unexpected:stats?.unexpected,skipped:stats?.skipped,flaky:stats?.flaky,specs:specs.length,globalErrors:report.errors?.length,targets:summary}));
+          if (rc!==0 || stats?.expected!==2 || stats?.unexpected!==0 || stats?.skipped!==0 || stats?.flaky!==0 ||
+              !Array.isArray(report.errors) || report.errors.length!==0 || specs.length!==2 || observed.size!==2 || !valid) process.exit(1);
+          NODE
+          ISOLATED_STEP
+          env -u GITHUB_OUTPUT -u GITHUB_STEP_SUMMARY bash scripts/ci/browser-step-isolated.sh run "$script"
+      - name: Remove isolated namespace and verify cleanup
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report-${{ steps.artifact.outputs.suffix }}
-          path: playwright-report
-      - name: Upload E2E results
-        if: always() && steps.junit.outputs.exists == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: junit-${{ steps.artifact.outputs.suffix }}
-          path: junit
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/browser-step-isolated.sh cleanup
+          ns="browser-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${GITHUB_JOB}"
+          if sudo -n ip netns list | awk '{print $1}' | grep -Fxq "$ns"; then exit 1; fi
+          if test -f "$RUNNER_TEMP/nurse-r2-env-production-preserved"; then
+            test ! -e .env.production
+            mv "$RUNNER_TEMP/nurse-r2-env-production-preserved" .env.production
+            test "$(git hash-object .env.production)" = 3c9864d64ca4c4d10f3762a8163e336c53915cb5
+          fi
+          if test -f "$RUNNER_TEMP/nurse-r2-env-test-local-preserved"; then
+            test ! -e .env.test.local
+            mv "$RUNNER_TEMP/nurse-r2-env-test-local-preserved" .env.test.local
+            test "$(git hash-object .env.test.local)" = ed56699fff8f2c9ac63bf2a24a985f5054b76418
+          fi
+          echo 'Named isolated namespace absent'

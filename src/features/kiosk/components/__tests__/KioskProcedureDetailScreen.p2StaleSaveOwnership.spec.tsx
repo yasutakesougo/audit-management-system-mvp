@@ -178,14 +178,21 @@ vi.mock('@mui/material', async () => {
   const actual = await vi.importActual<typeof import('@mui/material')>('@mui/material');
   const React = await vi.importActual<typeof import('react')>('react');
   const ActualButton = actual.Button;
-  const Button = React.forwardRef<HTMLButtonElement, React.ComponentProps<typeof ActualButton>>(
+  type TestButtonProps = React.ComponentProps<typeof ActualButton> & { 'data-testid'?: string };
+  type ObservedButtonProps = TestButtonProps & {
+    ref: React.ForwardedRef<HTMLButtonElement>;
+    'data-disabled': string;
+  };
+  const Button = React.forwardRef<HTMLButtonElement, TestButtonProps>(
     function TestButton(props, ref) {
-      const testId = (props as Record<string, unknown>)['data-testid'];
+      const testId = props['data-testid'];
       if (buttonMode.dropSubmitDisabled && testId === 'kiosk-observation-submit') {
         const { disabled, ...rest } = props;
-        return React.createElement(ActualButton, { ...rest, ref, 'data-disabled': String(Boolean(disabled)) });
+        const observed: ObservedButtonProps = { ...rest, ref, 'data-disabled': String(Boolean(disabled)) };
+        return React.createElement(ActualButton, observed);
       }
-      return React.createElement(ActualButton, { ...props, ref, 'data-disabled': String(Boolean(props.disabled)) });
+      const observed: ObservedButtonProps = { ...props, ref, 'data-disabled': String(Boolean(props.disabled)) };
+      return React.createElement(ActualButton, observed);
     },
   );
   return { ...actual, Button };

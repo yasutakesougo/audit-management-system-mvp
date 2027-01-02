@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { SpFetchFn } from '@/lib/sp/spLists';
 import {
   SharePointExecutionRecordRepository,
   ExecutionTargetMismatchError,
@@ -25,12 +26,7 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
     'ParentID',
   ]));
 
-  const okBody = (body: unknown) => ({
-    ok: true,
-    status: 200,
-    statusText: 'OK',
-    json: async () => body,
-  });
+  const okBody = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, statusText: 'OK' });
 
   function pagedValue<T extends { Id?: unknown }>(url: string, items: T[]): { value: T[] } {
     const decoded = decodeURIComponent(url);
@@ -42,7 +38,7 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
     };
   }
 
-  function inspectHttpMutations(spFetch: ReturnType<typeof vi.fn>) {
+  function inspectHttpMutations(spFetch: ReturnType<typeof vi.fn<SpFetchFn>>) {
     const writeMethods = new Set(['POST', 'PUT', 'PATCH', 'MERGE', 'DELETE']);
     let totalWriteCount = 0;
     let parentCreatePostCount = 0;
@@ -100,14 +96,12 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
     }>;
     failFetch?: boolean;
   }) => {
-    const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const spFetch = vi.fn<SpFetchFn>(async (url, init) => {
       if (options.failFetch) {
-        return {
-          ok: false,
+        return new Response(JSON.stringify({ error: 'fetch failed' }), {
           status: 500,
           statusText: 'Internal Server Error',
-          json: async () => ({ error: 'fetch failed' }),
-        };
+        });
       }
 
       const decoded = decodeURIComponent(String(url));
@@ -173,6 +167,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'completed',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
     await repo.upsertRecord(draft);
 
@@ -200,6 +198,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'completed',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
     await repo.upsertRecord(draft);
 
@@ -240,6 +242,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'skipped',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
     await repo.upsertRecord(draft);
 
@@ -276,6 +282,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'completed',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
 
     await expect(repo.upsertRecord(draft)).rejects.toThrow(ExecutionTargetMismatchError);
@@ -318,6 +328,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'completed',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
 
     await expect(repo.upsertRecord(draft)).rejects.toThrow(AmbiguousExecutionRecordError);
@@ -343,6 +357,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'completed',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
 
     await expect(repo.upsertRecord(draft)).rejects.toThrow();
@@ -555,6 +573,10 @@ describe('SharePointExecutionRecordRepository - Cross-User Comprehensive Matrix 
       userId: USER_6_CODE,
       scheduleItemId: SLOT,
       status: 'skipped',
+      triggeredBipIds: [],
+      memo: '',
+      recordedBy: 'Staff A',
+      recordedAt: '2026-10-24T09:00:00.000Z',
     };
     await repo.upsertRecord(draft, { candidateUserIds: [USER_6_CODE, USER_6_ITEM_ID] });
 

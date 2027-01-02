@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { SpFetchFn } from '@/lib/sp/spLists';
 import {
   AMBIGUOUS_EXECUTION_RECORD,
   AmbiguousExecutionRecordError,
@@ -7,6 +8,11 @@ import {
 } from '../SharePointExecutionRecordRepository';
 import { EXECUTION_RECORD_FIELDS } from '../constants';
 import type { ExecutionRecord } from '../../../domain/executionRecordTypes';
+
+type SpFetchMock = ReturnType<typeof vi.fn<SpFetchFn>>;
+
+const jsonResponse = (body: unknown, status = 200, statusText = status === 200 ? 'OK' : ''): Response =>
+  new Response(JSON.stringify(body), { status, statusText });
 
 function pagedValue<T extends { Id?: unknown }>(url: string, items: T[]): { value: T[] } {
   const decoded = decodeURIComponent(url);
@@ -24,7 +30,7 @@ function effectiveRequestMethod(init?: RequestInit): string {
   return (overrideMethod || baseMethod).toUpperCase();
 }
 
-function countTransportPostRequests(spFetch: { mock: { calls: Array<readonly [unknown, RequestInit?]> } }): number {
+function countTransportPostRequests(spFetch: SpFetchMock): number {
   return spFetch.mock.calls.filter(([, init]) => {
     const transportMethod = (init?.method ?? 'GET').toUpperCase();
     const effectiveMethod = effectiveRequestMethod(init);
@@ -34,10 +40,7 @@ function countTransportPostRequests(spFetch: { mock: { calls: Array<readonly [un
 }
 
 describe('SharePointExecutionRecordRepository', () => {
-  const mockSpFetch = vi.fn().mockResolvedValue({
-    ok: true,
-    json: async () => ({ value: [] }),
-  });
+  const mockSpFetch = vi.fn<SpFetchFn>().mockImplementation(async () => jsonResponse({ value: [] }));
   
   const mockGetFields = vi.fn().mockResolvedValue(new Set([
     'Title',
@@ -61,10 +64,7 @@ describe('SharePointExecutionRecordRepository', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     // Default mocks for list resolution probes
-    mockSpFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ value: [] }), // Default empty response
-    });
+    mockSpFetch.mockImplementation(async () => jsonResponse({ value: [] }) /* Default empty response */);
   });
 
   it('filters out non-existent fields from the payload', async () => {
@@ -84,15 +84,15 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       }
       if (url.includes('DailyRecordRows') && url.includes('/items') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({ d: { Id: 456 } }) };
+        return jsonResponse({ d: { Id: 456 } });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repo.upsertRecord(record);
@@ -121,21 +121,21 @@ describe('SharePointExecutionRecordRepository', () => {
       [column]: '保存時の支援名',
     };
     let childExists = false;
-    const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+    const spFetch = vi.fn<SpFetchFn>(async (url: string, init?: RequestInit) => {
       if (url.includes('DailyRecordRows') && url.includes('/fields') && !metadataAvailable) {
-        return { ok: false, status: 503, json: async () => ({ error: { message: 'not available' } }) };
+        return jsonResponse({ error: { message: 'not available' } }, 503);
       }
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && effectiveRequestMethod(init) === 'POST') {
         childExists = true;
-        return { ok: true, json: async () => ({ d: { Id: 456 } }) };
+        return jsonResponse({ d: { Id: 456 } });
       }
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, childExists ? [source] : []) };
+        return jsonResponse(pagedValue(url, childExists ? [source] : []));
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
     const titleRepo = new SharePointExecutionRecordRepository({
       spFetch,
@@ -198,15 +198,15 @@ describe('SharePointExecutionRecordRepository', () => {
 
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('/fields')) {
-        return { ok: true, json: async () => ({ value: [{ InternalName: 'Title' }] }) };
+        return jsonResponse({ value: [{ InternalName: 'Title' }] });
       }
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({ Id: 456 }) };
+        return jsonResponse({ Id: 456 });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repoNoFields.upsertRecord(record);
@@ -239,21 +239,12 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('items') && init?.method === 'POST') {
         if (url.includes('SupportRecord_Daily') || url.includes('DailyRecords')) {
-          return {
-            ok: true,
-            json: async () => ({ Id: 777 }) // flat response JSON
-          };
+          return jsonResponse({ Id: 777 }) /* flat response JSON */;
         }
-        return {
-          ok: true,
-          json: async () => ({ Id: 888 })
-        };
+        return jsonResponse({ Id: 888 });
       }
       // Default empty responses for probe paths
-      return {
-        ok: true,
-        json: async () => ({ value: [] })
-      };
+      return jsonResponse({ value: [] });
     });
 
     await repo.upsertRecord(record);
@@ -284,23 +275,18 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       // Ensure parent lookup returns existing parent
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U500' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U500' }]));
       }
       // Existing child row lookup returns empty so repo goes to create
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       }
       // Child create fails
       if (url.includes('DailyRecordRows') && url.includes('/items') && init?.method === 'POST') {
-        return {
-          ok: false,
-          status: 500,
-          statusText: 'Internal Server Error',
-          json: async () => ({ error: { message: 'failed' } }),
-        };
+        return jsonResponse({ error: { message: 'failed' } }, 500, 'Internal Server Error');
       }
       // Default for resolver probes
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await expect(repo.upsertRecord(record)).rejects.toThrow('row create failed');
@@ -345,12 +331,10 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [
+        return jsonResponse(pagedValue(url, [
             {
               Id: 456,
               Title: '2024-01-01-U001-S001',
@@ -360,13 +344,12 @@ describe('SharePointExecutionRecordRepository', () => {
               Memo: 'existing memo',
               Recorded_x0020_At: '2024-01-01T09:00:00Z',
             },
-          ]),
-        };
+          ]));
       }
       if (url.includes('DailyRecordRows') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({ Id: 456 }) };
+        return jsonResponse({ Id: 456 });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repoWithStore.upsertRecord(record);
@@ -424,12 +407,10 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [
+        return jsonResponse(pagedValue(url, [
             {
               Id: 456,
               Title: '2024-01-01-U001-S001',
@@ -439,13 +420,12 @@ describe('SharePointExecutionRecordRepository', () => {
               Memo: 'existing memo',
               Recorded_x0020_At: '2024-01-01T09:00:00Z',
             },
-          ]),
-        };
+          ]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items(456)') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({}) };
+        return jsonResponse({});
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repoWithStore.upsertRecord(record, { memoMode: 'overwrite' });
@@ -483,12 +463,10 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [
+        return jsonResponse(pagedValue(url, [
             {
               Id: 456,
               Title: '2024-01-01-U001-S001',
@@ -498,13 +476,12 @@ describe('SharePointExecutionRecordRepository', () => {
               Memo: 'existing memo',
               Recorded_x0020_At: '2024-01-01T09:00:00Z',
             },
-          ]),
-        };
+          ]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items(456)') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({}) };
+        return jsonResponse({});
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repoWithFreshFields.upsertRecord(record);
@@ -542,15 +519,15 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url.includes('SupportRecord_Daily') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2024-01-01-U001' }]));
       }
       if (url.includes('DailyRecordRows') && url.includes('/items?$filter=')) {
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       }
       if (url.includes('DailyRecordRows') && url.includes('/items') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({ Id: 456 }) };
+        return jsonResponse({ Id: 456 });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repoWithFreshFields.upsertRecord(makeRecord('S001'));
@@ -570,27 +547,18 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [
+        return jsonResponse(pagedValue(url, [
             { Id: 123, Title: '2026-05-25-17', RecordDate: '2026-05-25T00:00:00Z' },
             { Id: 456, Title: '2026-05-25-U017', RecordDate: '2026-05-25T00:00:00Z' },
-          ]),
-        };
+          ]));
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('Parent_x0020_ID eq 123')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [{ Id: 1, Title: '2026-05-25-17-0', User_x0020_ID: '17', RowNo: '0', Status: 'completed' }]),
-        };
+        return jsonResponse(pagedValue(url, [{ Id: 1, Title: '2026-05-25-17-0', User_x0020_ID: '17', RowNo: '0', Status: 'completed' }]));
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('Parent_x0020_ID eq 456')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [{ Id: 2, Title: '2026-05-25-U017-0', User_x0020_ID: 'U017', RowNo: '0', Status: 'completed' }]),
-        };
+        return jsonResponse(pagedValue(url, [{ Id: 2, Title: '2026-05-25-U017-0', User_x0020_ID: 'U017', RowNo: '0', Status: 'completed' }]));
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     const repoWithFreshFields = new SharePointExecutionRecordRepository({
@@ -626,12 +594,10 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2026-05-20-6' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2026-05-20-6' }]));
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('Parent_x0020_ID eq 123')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [{
+        return jsonResponse(pagedValue(url, [{
             Id: 1,
             Title: '2026-05-20-6-0',
             User_x0020_ID: 'U006',
@@ -640,10 +606,9 @@ describe('SharePointExecutionRecordRepository', () => {
             Memo: 'legacy memo',
             Payload: 'legacy memo',
             Recorded_x0020_At: '2026-05-20T12:00:00Z',
-          }]),
-        };
+          }]));
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     const record = await repo.getRecord('2026-05-20', '6', '0');
@@ -669,12 +634,10 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 321, Title: '2026-05-21-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 321, Title: '2026-05-21-U001' }]));
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('Parent_x0020_ID eq 321')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [{
+        return jsonResponse(pagedValue(url, [{
             Id: 77,
             Title: '2026-05-21-U001-1',
             User_x0020_ID: 'U001',
@@ -683,10 +646,9 @@ describe('SharePointExecutionRecordRepository', () => {
             Memo: 'legacy procedure row',
             Payload: 'legacy procedure row',
             Recorded_x0020_At: '2026-05-21T09:00:00Z',
-          }]),
-        };
+          }]));
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     const record = await repo.getRecord('2026-05-21', 'U001', 'procedure-1');
@@ -703,12 +665,10 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string, init?: RequestInit) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 321, Title: '2026-05-21-U001' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 321, Title: '2026-05-21-U001' }]));
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('Parent_x0020_ID eq 321')) {
-        return {
-          ok: true,
-          json: async () => pagedValue(url, [{
+        return jsonResponse(pagedValue(url, [{
             Id: 77,
             Title: '2026-05-21-U001-1',
             User_x0020_ID: 'U001',
@@ -717,13 +677,12 @@ describe('SharePointExecutionRecordRepository', () => {
             Memo: 'to delete',
             Payload: 'to delete',
             Recorded_x0020_At: '2026-05-21T09:00:00Z',
-          }]),
-        };
+          }]));
       }
       if (decoded.includes('/items(77)') && init?.method === 'POST') {
-        return { ok: true, json: async () => ({}) };
+        return jsonResponse({});
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     await repo.deleteRecord('2026-05-21', 'U001', 'procedure-1');
@@ -743,9 +702,9 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string) => {
       if (url.includes('SupportRecord_Daily') && url.includes('$filter=')) {
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     const repoWithFreshFields = new SharePointExecutionRecordRepository({
@@ -761,9 +720,9 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockReset();
     mockSpFetch.mockImplementation(async (url: string) => {
       if (url.includes('SupportRecord_Daily') && url.includes('$filter=')) {
-        return { ok: false, status: 500, statusText: 'List View Threshold', json: async () => ({}) };
+        return jsonResponse({}, 500, 'List View Threshold');
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
 
     const repoWithFreshFields = new SharePointExecutionRecordRepository({
@@ -776,7 +735,7 @@ describe('SharePointExecutionRecordRepository', () => {
 
   it('fails closed when the resolved RecordDate field is not present in the parent schema', async () => {
     mockSpFetch.mockReset();
-    mockSpFetch.mockResolvedValue({ ok: true, json: async () => ({ value: [] }) });
+    mockSpFetch.mockImplementation(async () => jsonResponse({ value: [] }));
     const getFields = vi.fn(async (listTitle: string) => (
       listTitle === 'SupportRecord_Daily'
         ? new Set(['Title'])
@@ -793,7 +752,7 @@ describe('SharePointExecutionRecordRepository', () => {
 
   it('fails closed when the resolved ParentID field is not present in the child schema', async () => {
     mockSpFetch.mockReset();
-    mockSpFetch.mockResolvedValue({ ok: true, json: async () => ({ value: [] }) });
+    mockSpFetch.mockImplementation(async () => jsonResponse({ value: [] }));
     const getFields = vi.fn(async (listTitle: string) => (
       listTitle === 'SupportRecord_Daily'
         ? new Set(['Title', 'RecordDate'])
@@ -813,9 +772,9 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return { ok: true, json: async () => ({ value: [{ Id: '123', Title: '2026-05-25-17' }] }) };
+        return jsonResponse({ value: [{ Id: '123', Title: '2026-05-25-17' }] });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
     const repoWithInvalidParentId = new SharePointExecutionRecordRepository({
       spFetch: mockSpFetch,
@@ -832,9 +791,9 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return { ok: true, json: async () => ({ value: [{ Title: '2026-05-25-17' }] }) };
+        return jsonResponse({ value: [{ Title: '2026-05-25-17' }] });
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
     const repoWithUnresolvedParent = new SharePointExecutionRecordRepository({
       spFetch: mockSpFetch,
@@ -850,12 +809,12 @@ describe('SharePointExecutionRecordRepository', () => {
     mockSpFetch.mockImplementation(async (url: string) => {
       const decoded = decodeURIComponent(url);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-        return { ok: true, json: async () => pagedValue(url, [{ Id: 123, Title: '2026-05-25-17' }]) };
+        return jsonResponse(pagedValue(url, [{ Id: 123, Title: '2026-05-25-17' }]));
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('Parent_x0020_ID eq 123')) {
-        return { ok: false, status: 500, statusText: 'List View Threshold', json: async () => ({}) };
+        return jsonResponse({}, 500, 'List View Threshold');
       }
-      return { ok: true, json: async () => ({ value: [] }) };
+      return jsonResponse({ value: [] });
     });
     const repoWithChildFailure = new SharePointExecutionRecordRepository({
       spFetch: mockSpFetch,
@@ -872,9 +831,9 @@ describe('SharePointExecutionRecordRepository', () => {
       mockSpFetch.mockImplementation(async (url: string) => {
         const decoded = decodeURIComponent(url);
         if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
-          return { ok: true, json: async () => ({ value: [] }) };
+          return jsonResponse({ value: [] });
         }
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       });
       const boundaryRepo = new SharePointExecutionRecordRepository({
         spFetch: mockSpFetch,
@@ -1382,12 +1341,10 @@ describe('SharePointExecutionRecordRepository', () => {
         if (url.includes('/items?$select=') && url.includes('$orderby=')) {
           const decoded = decodeURIComponent(url);
           if (decoded.includes("RowNo eq '1'")) {
-            return { ok: true, json: async () => ({ value: [] }) };
+            return jsonResponse({ value: [] });
           }
           if (decoded.includes('RowNo eq 1')) {
-            return {
-              ok: true,
-              json: async () => ({
+            return jsonResponse({
                 value: [
                   {
                     Id: 1,
@@ -1400,11 +1357,10 @@ describe('SharePointExecutionRecordRepository', () => {
                     Created: '2026-05-10T09:00:00Z',
                   },
                 ],
-              }),
-            };
+              });
           }
         }
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       });
 
       const records = await repo.getHistoricalRecords('U010', '1');
@@ -1417,10 +1373,7 @@ describe('SharePointExecutionRecordRepository', () => {
 
     it('excludes RowNo from historical query URL when unresolved', async () => {
       mockSpFetch.mockReset();
-      mockSpFetch.mockResolvedValue({
-        ok: true,
-        json: async () => ({ value: [] }),
-      });
+      mockSpFetch.mockImplementation(async () => jsonResponse({ value: [] }));
 
       // Mock field resolution to NOT include RowNo
       const mockGetFieldsNoRowNo = vi.fn().mockResolvedValue(new Set(['Title', 'UserId', 'Status', 'Payload']));
@@ -1441,10 +1394,7 @@ describe('SharePointExecutionRecordRepository', () => {
 
     it('does not include "undefined" keys in upsert payload when fields are unresolved', async () => {
       mockSpFetch.mockReset();
-      mockSpFetch.mockResolvedValue({
-        ok: true,
-        json: async () => ({ value: [] }),
-      });
+      mockSpFetch.mockImplementation(async () => jsonResponse({ value: [] }));
 
       // Mock field resolution to be empty (all drift-prone fields missing)
       const mockGetFieldsEmpty = vi.fn().mockResolvedValue(new Set(['Title', 'Parent_x0020_ID', 'User_x0020_ID', 'Status', 'Payload']));
@@ -1470,19 +1420,19 @@ describe('SharePointExecutionRecordRepository', () => {
     });
 
     it('ensureParentRecord uses resolved parent date field (Date) when RecordDate is missing', async () => {
-      const mockSpFetchDate = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      const mockSpFetchDate = vi.fn<SpFetchFn>().mockImplementation(async (url: string, init?: RequestInit) => {
         if (url.includes('SupportRecord_Daily') && init?.method === 'POST') {
-          return { ok: true, json: async () => ({ d: { Id: 999 } }) };
+          return jsonResponse({ d: { Id: 999 } });
         }
         if (url.includes('DailyRecordRows') && init?.method === 'POST') {
-          return { ok: true, json: async () => ({ d: { Id: 1000 } }) };
+          return jsonResponse({ d: { Id: 1000 } });
         }
         if (url.includes('items?$top=1')) {
           if (url.includes('SupportRecord_Daily')) {
-            return { ok: true, json: async () => ({ value: [{ Title: 'key', Date: '2026-05-14' }] }) };
+            return jsonResponse({ value: [{ Title: 'key', Date: '2026-05-14' }] });
           }
         }
-        return { ok: true, json: async () => ({ value: [] }) };
+        return jsonResponse({ value: [] });
       });
 
       const mockGetFieldsDate = vi.fn().mockResolvedValue(new Set([
@@ -1531,14 +1481,8 @@ describe('SharePointExecutionRecordRepository', () => {
     const DATE = '2026-05-07';
 
     type Item = { Id: number; Title: string; [key: string]: unknown };
-    type MockBody = { ok: boolean; status: number; statusText: string; json: () => Promise<unknown> };
 
-    const okBody = (body: unknown): MockBody => ({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      json: async () => body,
-    });
+    const okBody = (body: unknown): Response => (jsonResponse(body, 200, 'OK'));
 
     const lastIdOf = (url: string): number => Number(url.match(/ID gt (\d+)/)?.[1] ?? 0);
 
@@ -1581,18 +1525,18 @@ describe('SharePointExecutionRecordRepository', () => {
       triggeredBipIds: [],
     });
 
-    const createRepo = (spFetch: ReturnType<typeof vi.fn>) => new SharePointExecutionRecordRepository({
+    const createRepo = (spFetch: SpFetchMock) => new SharePointExecutionRecordRepository({
       spFetch,
       getListFieldInternalNames: mockGetFields,
     });
 
-    const urlsOf = (spFetch: ReturnType<typeof vi.fn>): string[] =>
+    const urlsOf = (spFetch: SpFetchMock): string[] =>
       spFetch.mock.calls.map((call) => decodeURIComponent(String(call[0])));
 
-    const transportPostCount = (spFetch: ReturnType<typeof vi.fn>): number =>
+    const transportPostCount = (spFetch: SpFetchMock): number =>
       countTransportPostRequests(spFetch);
 
-    const headerCount = (spFetch: ReturnType<typeof vi.fn>, headerValue: string): number =>
+    const headerCount = (spFetch: SpFetchMock, headerValue: string): number =>
       spFetch.mock.calls.filter((call) => {
         return new Headers(call[1]?.headers).get('X-HTTP-Method') === headerValue;
       }).length;
@@ -1601,13 +1545,13 @@ describe('SharePointExecutionRecordRepository', () => {
       parents: Item[],
       childrenByParent: Map<number, Item[]>,
       options?: {
-        parentPage?: (url: string) => MockBody;
-        childPage?: (url: string, parentId: number) => MockBody;
+        parentPage?: (url: string) => Response;
+        childPage?: (url: string, parentId: number) => Response;
         shape?: 'value' | 'verbose';
       },
     ) => {
       const shape = options?.shape ?? 'value';
-      const spFetch = vi.fn(async (url: string, init?: RequestInit) => {
+      const spFetch = vi.fn<SpFetchFn>(async (url: string, init?: RequestInit) => {
         const decoded = decodeURIComponent(String(url));
         if (init?.method === 'POST') return okBody({});
         if (decoded.includes('SupportRecord_Daily') && decoded.includes('Title eq')) {
@@ -1967,22 +1911,17 @@ describe('SharePointExecutionRecordRepository', () => {
   describe('hotfix C fail closed', () => {
     const DATE = '2026-05-07';
 
-    const okBody = (body: unknown) => ({
-      ok: true,
-      status: 200,
-      statusText: 'OK',
-      json: async () => body,
-    });
+    const okBody = (body: unknown) => (jsonResponse(body, 200, 'OK'));
 
-    const createRepo = (spFetch: ReturnType<typeof vi.fn>) => new SharePointExecutionRecordRepository({
+    const createRepo = (spFetch: SpFetchMock) => new SharePointExecutionRecordRepository({
       spFetch,
       getListFieldInternalNames: mockGetFields,
     });
 
-    const urlsOf = (spFetch: ReturnType<typeof vi.fn>): string[] =>
+    const urlsOf = (spFetch: SpFetchMock): string[] =>
       spFetch.mock.calls.map((call) => decodeURIComponent(String(call[0])));
 
-    const transportPostCount = (spFetch: ReturnType<typeof vi.fn>): number =>
+    const transportPostCount = (spFetch: SpFetchMock): number =>
       countTransportPostRequests(spFetch);
 
     const parentItem = { Id: 9, Title: `${DATE}-person-a`, RecordDate: DATE };
@@ -2000,7 +1939,7 @@ describe('SharePointExecutionRecordRepository', () => {
     const server = (options: {
       parentAt: (lastId: number) => unknown;
       childAt: (lastId: number) => unknown;
-    }) => vi.fn(async (url: string, init?: RequestInit) => {
+    }) => vi.fn<SpFetchFn>(async (url: string, init?: RequestInit) => {
       const decoded = decodeURIComponent(String(url));
       if (init?.method === 'POST') return okBody({});
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('Title eq')) {
@@ -2009,18 +1948,18 @@ describe('SharePointExecutionRecordRepository', () => {
       const lastId = Number(decoded.match(/ID gt (\d+)/)?.[1] ?? -1);
       if (decoded.includes('SupportRecord_Daily') && decoded.includes('$filter=')) {
         const body = options.parentAt(lastId);
-        if (body && typeof body === 'object' && 'ok' in body) return body;
+        if (body instanceof Response) return body;
         return okBody(body);
       }
       if (decoded.includes('DailyRecordRows') && decoded.includes('$filter=')) {
         const body = options.childAt(lastId);
-        if (body && typeof body === 'object' && 'ok' in body) return body;
+        if (body instanceof Response) return body;
         return okBody(body);
       }
       return okBody({ value: [] });
     });
 
-    const refuseWrites = async (spFetch: ReturnType<typeof vi.fn>, repo: SharePointExecutionRecordRepository) => {
+    const refuseWrites = async (spFetch: SpFetchMock, repo: SharePointExecutionRecordRepository) => {
       const record = draftRecord();
       await expect(repo.getRecord(DATE, 'person-a', 'aa')).rejects.toThrow();
       await expect(repo.upsertRecord(record)).rejects.toThrow();
@@ -2044,7 +1983,7 @@ describe('SharePointExecutionRecordRepository', () => {
       const parentFailure = server({
         parentAt: (lastId) => {
           if (lastId === 0) return { value: [parentItem] };
-          return { ok: false, status: 500, statusText: 'List View Threshold', json: async () => ({}) };
+          return jsonResponse({}, 500, 'List View Threshold');
         },
         childAt: () => ({ value: [childItem] }),
       });
@@ -2056,7 +1995,7 @@ describe('SharePointExecutionRecordRepository', () => {
         parentAt: (lastId) => (lastId === 0 ? { value: [parentItem] } : { value: [] }),
         childAt: (lastId) => {
           if (lastId === 0) return { value: [childItem] };
-          return { ok: false, status: 429, statusText: 'Too Many Requests', json: async () => ({}) };
+          return jsonResponse({}, 429, 'Too Many Requests');
         },
       });
       const childRepo = createRepo(childFailure);
@@ -2091,14 +2030,7 @@ describe('SharePointExecutionRecordRepository', () => {
         parentAt: (lastId) => (lastId === 0 ? { value: [parentItem] } : { value: [] }),
         childAt: (lastId) => {
           if (lastId === 0) return { value: [childItem] };
-          return {
-            ok: true,
-            status: 200,
-            statusText: 'OK',
-            json: async () => {
-              throw new SyntaxError('bad json');
-            },
-          };
+          return new Response('bad json', { status: 200, statusText: 'OK' });
         },
       });
       await expect(createRepo(badJson).getRecord(DATE, 'person-a', 'aa')).rejects.toThrow('unparseable JSON');
@@ -2231,13 +2163,13 @@ describe('SharePointExecutionRecordRepository', () => {
       expect(transportPostCount(mismatchedFetch)).toBe(0);
     });
 
-    const writeCount = (spFetch: ReturnType<typeof vi.fn>): number =>
+    const writeCount = (spFetch: SpFetchMock): number =>
       spFetch.mock.calls.filter((call) => {
         return ['POST', 'PUT', 'PATCH', 'MERGE', 'DELETE'].includes(effectiveRequestMethod(call[1]));
       }).length;
 
     const expectMismatchStaysBlocked = async (
-      spFetch: ReturnType<typeof vi.fn>,
+      spFetch: SpFetchMock,
       repo: SharePointExecutionRecordRepository,
     ) => {
       await expect(repo.classifyExecutionCandidates(DATE, ['person-a'], ['aa'])).resolves.toEqual({ kind: 'mismatch' });
