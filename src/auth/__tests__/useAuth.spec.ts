@@ -76,7 +76,7 @@ const makeAccount = (username = 'user@example.com'): AccountInfo =>
 
 const createMockMsalInstance = (overrides: Partial<IPublicClientApplication> = {}) => {
   const getActiveAccount = overrides.getActiveAccount ?? vi.fn(() => null);
-  const setActiveAccount = overrides.setActiveAccount ?? vi.fn();
+  const setActiveAccount = overrides.setActiveAccount ?? vi.fn<IPublicClientApplication['setActiveAccount']>();
   // Match the SDK: a successful setter changes what the next getter sees.
   const originalSet = vi.mocked(setActiveAccount).getMockImplementation();
   vi.mocked(setActiveAccount).mockImplementation((account) => {

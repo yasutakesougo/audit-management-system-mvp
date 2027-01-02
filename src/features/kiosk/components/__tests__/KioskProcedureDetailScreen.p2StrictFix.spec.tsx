@@ -4,6 +4,7 @@
  * Real screen, real useExecutionRecord. Only the execution repository is mocked.
  */
 import { StrictMode, useEffect, useRef, type ReactNode } from 'react';
+import { setTimeout as promiseSetTimeout } from 'node:timers/promises';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
@@ -59,10 +60,10 @@ const harness = vi.hoisted(() => {
   };
   const gates: { upsert: UpsertGate | null; delete: DeleteGate | null } = { upsert: null, delete: null };
   const counts = { screenMounts: 0, classifySeq: 0, timerSeq: 0 };
-  const heldTimers: { id: number; delay: number; callback: () => void }[] = [];
+  const heldTimers: { id: ReturnType<typeof setTimeout>; delay: number; callback: () => void }[] = [];
   const openSnackbarCloseCallbacks: Array<{
     message: string;
-    open: boolean;
+    open: boolean | undefined;
     callback: (...args: any[]) => void;
   }> = [];
   const classifyCalls: PendingClassify[] = [];
@@ -141,7 +142,12 @@ vi.mock('@mui/material', async (importOriginal) => {
   return {
     ...actual,
     Snackbar: (props: React.ComponentProps<typeof actual.Snackbar>) => {
-      const message = String(props.children?.props?.children ?? '');
+      const childProps = React.isValidElement(props.children) ? props.children.props : null;
+      const message = String(
+        childProps && typeof childProps === 'object' && 'children' in childProps
+          ? childProps.children ?? ''
+          : '',
+      );
       React.useEffect(() => {
         if (message !== '記録の取り消しに失敗しました。再度お試しください。' || !props.onClose) return undefined;
         const callback = props.onClose as (...args: any[]) => void;
@@ -288,14 +294,17 @@ let restoreTimers: (() => void) | null = null;
 function installControlledTimers() {
   harness.heldTimers.length = 0;
   const setSpy = vi.spyOn(globalThis, 'setTimeout');
-  setSpy.mockImplementation(((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+  const controlledSetTimeout = (handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
     const ms = typeof timeout === 'number' && Number.isFinite(timeout) ? timeout : 0;
     if (
       typeof handler === 'function'
       && ms === NAVIGATION_DELAY_MS
     ) {
       harness.counts.timerSeq += 1;
-      const id = 1_000_000_000 + harness.counts.timerSeq;
+      // Return a genuine timer handle, cancelled synchronously so the navigation
+      // callback can only run when the test explicitly releases it.
+      const id = realSetTimeout(() => {}, ms);
+      realClearTimeout(id);
       harness.heldTimers.push({
         id,
         delay: ms,
@@ -303,7 +312,7 @@ function installControlledTimers() {
           handler();
         },
       });
-      return id as unknown as ReturnType<typeof setTimeout>;
+      return id;
     }
     return realSetTimeout((...cbArgs: unknown[]) => {
       act(() => {
@@ -312,17 +321,17 @@ function installControlledTimers() {
         }
       });
     }, timeout);
-  }) as typeof globalThis.setTimeout);
+  };
+  setSpy.mockImplementation(Object.assign(controlledSetTimeout, { __promisify__: promiseSetTimeout }));
   const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
-  clearSpy.mockImplementation(((id?: Parameters<typeof clearTimeout>[0]) => {
-    const numeric = typeof id === 'number' ? id : null;
-    const index = numeric === null ? -1 : harness.heldTimers.findIndex((timer) => timer.id === numeric);
+  clearSpy.mockImplementation((id?: Parameters<typeof clearTimeout>[0]) => {
+    const index = harness.heldTimers.findIndex((timer) => timer.id === id);
     if (index >= 0) {
       harness.heldTimers.splice(index, 1);
       return;
     }
-    realClearTimeout(id as ReturnType<typeof setTimeout>);
-  }) as typeof clearTimeout);
+    realClearTimeout(id);
+  });
   restoreTimers = () => {
     setSpy.mockRestore();
     clearSpy.mockRestore();

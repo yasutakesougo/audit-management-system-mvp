@@ -1,3 +1,4 @@
+import { isValidElement } from 'react';
 import { describe, expect, it } from 'vitest';
 
 import ProtectedRoute from '@/app/ProtectedRoute';
@@ -15,6 +16,7 @@ describe('recordRoutes', () => {
     const route = recordRoutes.find(item => item.path === 'billing');
 
     expect(route).toBeDefined();
-    expect(route?.element?.type).toBe(ProtectedRoute);
+    if (!isValidElement(route?.element)) throw new Error('Expected billing route React element');
+    expect(route.element.type).toBe(ProtectedRoute);
   });
 });
