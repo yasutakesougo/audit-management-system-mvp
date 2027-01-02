@@ -147,13 +147,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -166,7 +166,7 @@ jobs:
         run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
@@ -496,7 +496,7 @@ jobs:
 
       - name: Upload bootstrap diagnostics
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: e2e-bootstrap-diagnostics-${{ github.run_id }}-${{ matrix.artifact_suffix }}-${{ github.run_attempt }}
           path: |
@@ -506,7 +506,7 @@ jobs:
 
       - name: Upload JUnit report
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
           path: ${{ runner.temp }}/deep-safe/junit-e2e-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}.xml
@@ -515,7 +515,7 @@ jobs:
 
       - name: Upload lane Playwright JSON results
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: results-json-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
           path: ${{ runner.temp }}/deep-safe/results.json
@@ -524,7 +524,7 @@ jobs:
 
       - name: Upload Deep E2E taxonomy
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: taxonomy-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
           path: ${{ runner.temp }}/deep-safe/deep-e2e-taxonomy-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
@@ -533,7 +533,7 @@ jobs:
 
       - name: Upload lane coverage manifest
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: coverage-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
           path: ${{ runner.temp }}/deep-safe/deep-e2e-coverage-${{ github.run_id }}-${{ matrix.artifact_suffix }}.json
@@ -542,7 +542,7 @@ jobs:
 
       - name: Upload lane cancellation audit
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: cancel-audit-deep-${{ github.run_id }}-${{ matrix.artifact_suffix }}
           path: ${{ runner.temp }}/deep-safe/deep-cancel-audit.json
@@ -599,13 +599,13 @@ jobs:
 
     steps:
       - name: Checkout exact source head
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -686,7 +686,7 @@ jobs:
 
       - name: Download Integration evidence
         if: needs.deep-tests-integration.result != 'skipped'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         continue-on-error: true
         with:
           name: integration-results-${{ github.run_number }}
@@ -745,7 +745,7 @@ jobs:
 
       - name: Upload union taxonomy and coverage
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: taxonomy-deep-union-${{ github.run_id }}
           path: |
@@ -891,13 +891,13 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ env.SOURCE_HEAD_SHA }}
           persist-credentials: false
       
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: 'npm'
@@ -910,7 +910,7 @@ jobs:
         run: echo "version=$(npx playwright --version | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
       
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
@@ -1004,7 +1004,7 @@ jobs:
 
       - name: Upload integration test artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: integration-results-${{ github.run_number }}
           path: |
